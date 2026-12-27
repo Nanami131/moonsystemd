@@ -1,0 +1,29 @@
+// Generated file, DON'T EDIT IT
+package "nanami131/moonsystemd"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+pub(all) suberror ParseError {
+  Invalid(Diagnostic)
+}
+pub fn ParseError::diagnostic(Self) -> Diagnostic
+pub impl Show for ParseError
+
+// Types and methods
+#derive(Eq, @json.ToJson)
+pub(all) struct Diagnostic {
+  source : String
+  line : Int32
+  column : Int32
+  message : String
+}
+pub impl Show for Diagnostic
+
+// Type aliases
+
+// Traits
