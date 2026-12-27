@@ -1,0 +1,82 @@
+///|
+/// moonrun's Wasm-GC filesystem ABI passes strings as opaque UTF-16 handles.
+#external
+type Host
+
+///|
+fn begin_string() -> Host = "__moonbit_fs_unstable" "begin_create_string"
+
+///|
+fn put_char(out : Host, c : UInt16) -> Unit = "__moonbit_fs_unstable" "string_append_char"
+
+///|
+fn finish_string(out : Host) -> Host = "__moonbit_fs_unstable" "finish_create_string"
+
+///|
+fn begin_read(input : Host) -> Host = "__moonbit_fs_unstable" "begin_read_string"
+
+///|
+fn read_char(input : Host) -> Int32 = "__moonbit_fs_unstable" "string_read_char"
+
+///|
+fn finish_read(input : Host) -> Unit = "__moonbit_fs_unstable" "finish_read_string"
+
+///|
+fn gc_read(path : Host) -> Host = "__moonbit_fs_unstable" "read_file_to_string"
+
+///|
+fn gc_is_dir(path : Host) -> Bool = "__moonbit_fs_unstable" "is_dir"
+
+///|
+fn gc_exists(path : Host) -> Bool = "__moonbit_fs_unstable" "path_exists"
+
+///|
+fn host_path(path : String) -> Host {
+  let out = begin_string()
+  for c in path.code_units() {
+    put_char(out, c)
+  }
+  finish_string(out)
+}
+
+///|
+fn from_host(data : Host) -> String {
+  let input = begin_read(data)
+  let buf = StringBuilder()
+  let mut high = 0
+  while true {
+    let c = read_char(input)
+    if c < 0 {
+      break
+    }
+    if high != 0 {
+      if c >= 0xdc00 && c <= 0xdfff {
+        let scalar = 0x10000 + (high - 0xd800) * 1024 + c - 0xdc00
+        buf.write_char(scalar.to_char().unwrap_or('\uFFFD'))
+        high = 0
+        continue
+      }
+      buf.write_char('\uFFFD')
+      high = 0
+    }
+    if c >= 0xd800 && c <= 0xdbff {
+      high = c
+    } else {
+      buf.write_char(c.to_char().unwrap_or('\uFFFD'))
+    }
+  }
+  if high != 0 {
+    buf.write_char('\uFFFD')
+  }
+  finish_read(input)
+  buf.to_string()
+}
+
+///|
+fn read_text(path : String) -> String raise @sd.ParseError {
+  let file = host_path(path)
+  if !gc_exists(file) || gc_is_dir(file) {
+    usage_error("cannot read file '\{path}'")
+  }
+  from_host(gc_read(file))
+}

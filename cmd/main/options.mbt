@@ -53,9 +53,16 @@ fn parse_options(
       i += 1
       args[i - 1]
     }
-    match values.get(key) {
-      None => values[key] = [value]
-      Some(list) => list.push(value)
+    let list = values.get_or_init(key, fn() { [] })
+    list.push(value)
+    // Permit --dropin a.conf b.conf as well as repeated --dropin flags.
+    if key == "--dropin" {
+      while i < args.length() &&
+            !args[i].has_prefix("--") &&
+            args[i].has_suffix(".conf") {
+        list.push(args[i])
+        i += 1
+      }
     }
   }
   { values, positional, }
