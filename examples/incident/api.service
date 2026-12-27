@@ -1,0 +1,9 @@
+[Unit]
+Description=Front end
+After=db.service
+Requires=db.service
+
+[Service]
+Type=simple
+ExecStart=/opt/bin/old-api
+ReadWritePaths=/

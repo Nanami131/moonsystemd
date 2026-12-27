@@ -1,0 +1,10 @@
+[Unit]
+Description=Queue %i on %n
+
+[Service]
+Type=simple
+User=worker
+ExecStart=/opt/bin/old-worker %i
+Environment=MODE=legacy
+NoNewPrivileges=yes
+CapabilityBoundingSet=

@@ -1,0 +1,8 @@
+[Unit]
+After=api.service
+
+[Service]
+User=cache
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ExecStart=/opt/bin/cache

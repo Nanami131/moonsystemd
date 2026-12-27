@@ -1,0 +1,7 @@
+[Unit]
+Description=Close on the final calendar day if it is a weekday
+
+[Timer]
+OnCalendar=Mon..Fri *-*~01 18:00:00 UTC
+Unit=queue-worker@billing.service
+Persistent=yes

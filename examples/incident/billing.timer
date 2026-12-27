@@ -1,0 +1,5 @@
+[Timer]
+Unit=biling.service
+OnCalendar=2027-02-29
+OnCalendar=24:00
+OnBootSec=-30s

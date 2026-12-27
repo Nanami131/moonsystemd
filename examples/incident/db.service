@@ -1,0 +1,9 @@
+[Unit]
+After=cache.service
+Conflicts=api.service
+
+[Service]
+User=storage
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ExecStart=/opt/bin/db
