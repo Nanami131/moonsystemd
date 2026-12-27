@@ -21,6 +21,8 @@ pub impl Show for ParseError
 
 // Types and methods
 type Calendar
+pub fn Calendar::next(Self, UtcTime) -> UtcTime?
+pub fn Calendar::next_utc(Self, String, iterations? : Int32) -> Array[String] raise ParseError
 pub fn Calendar::normalized(Self) -> String
 pub impl Show for Calendar
 

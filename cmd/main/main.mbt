@@ -24,6 +24,7 @@ fn script_offset() -> Int32 {
 ///|
 let usage =
   #|Usage: moonsystemd <command> [options]
+  #|  calendar [--from ISO8601-UTC] [--iterations N] [--json] <expr>
   #|  timespan [--json] <duration>
   #|  --version
 
@@ -37,13 +38,11 @@ fn run(args : Array[String]) -> String raise @sd.ParseError {
   match args {
     ["--version"] => "moonsystemd 0.1.0"
     [] | ["--help"] | ["-h"] => usage
+    ["calendar", .. tail] => calendar_command(tail)
     ["timespan", .. tail] => {
-      let json = tail.contains("--json")
-      let expr = tail
-        .iter()
-        .filter(fn(x) { x != "--json" && x != "--" })
-        .to_array()
-        .join(" ")
+      let opts = parse_options(tail, ["--json"])
+      let json = opts.values.contains("--json")
+      let expr = opts.positional.join(" ")
       let span = @sd.parse_timespan(expr)
       if json {
         Json::Json(span).stringify()
