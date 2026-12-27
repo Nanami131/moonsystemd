@@ -158,6 +158,32 @@ fn command_count(value : String) -> Int32 {
 }
 
 ///|
+/// A manager action such as systemd-reboot.service may have no process.
+fn UnitFile::action_only(self : UnitFile) -> Bool {
+  if self.get("Service", "ExecStart") is Some(_) ||
+    self.get("Service", "ExecStop") is Some(_) {
+    return false
+  }
+  match self.get("Unit", "SuccessAction").unwrap_or("") {
+    "reboot"
+    | "reboot-force"
+    | "reboot-immediate"
+    | "poweroff"
+    | "poweroff-force"
+    | "poweroff-immediate"
+    | "exit"
+    | "exit-force"
+    | "halt"
+    | "halt-force"
+    | "halt-immediate"
+    | "kexec"
+    | "kexec-force"
+    | "kexec-immediate" => true
+    _ => false
+  }
+}
+
+///|
 fn check_service(unit : UnitFile, findings : Array[Finding]) -> Unit {
   let starts = unit.entries("Service", "ExecStart")
   let default_type = if starts.is_empty() {
@@ -188,6 +214,7 @@ fn check_service(unit : UnitFile, findings : Array[Finding]) -> Unit {
       )
   }
   if starts.is_empty() &&
+    !unit.action_only() &&
     !(kind == "oneshot" &&
     unit.enabled("RemainAfterExit") &&
     unit.get("Service", "ExecStop") is Some(_)) {

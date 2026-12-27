@@ -5,3 +5,16 @@ async fn read_text(path : String) -> String {
     _ => usage_error("cannot read file '\{path}'")
   }
 }
+
+///|
+async fn listing(path : String) -> Array[String]? {
+  try {
+    if @fs.kind(path, follow_symlink=true) == Directory {
+      Some(@fs.readdir(path))
+    } else {
+      None
+    }
+  } catch {
+    _ => usage_error("cannot read file '\{path}'")
+  }
+}

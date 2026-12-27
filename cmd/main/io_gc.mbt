@@ -80,3 +80,35 @@ fn read_text(path : String) -> String raise @sd.ParseError {
   }
   from_host(gc_read(file))
 }
+
+///|
+fn begin_list(input : Host) -> Host = "__moonbit_fs_unstable" "begin_read_string_array"
+
+///|
+fn read_item(input : Host) -> Host = "__moonbit_fs_unstable" "string_array_read_string"
+
+///|
+fn finish_list(input : Host) -> Unit = "__moonbit_fs_unstable" "finish_read_string_array"
+
+///|
+fn gc_list(path : Host) -> Host = "__moonbit_fs_unstable" "read_dir"
+
+///|
+fn listing(path : String) -> Array[String]? {
+  let folder = host_path(path)
+  if !gc_exists(folder) || !gc_is_dir(folder) {
+    return None
+  }
+  let list = begin_list(gc_list(folder))
+  let files = []
+  while true {
+    let item = from_host(read_item(list))
+    // moonrun uses this sentinel for the end of an external string array.
+    if item == "ffi_end_of_/string_array" {
+      break
+    }
+    files.push(item)
+  }
+  finish_list(list)
+  Some(files)
+}

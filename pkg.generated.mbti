@@ -6,6 +6,10 @@ import {
 }
 
 // Values
+pub fn assess_security(UnitFile) -> Exposure
+
+pub fn audit(Array[UnitFile], diagnostics? : Array[Diagnostic]) -> AuditReport
+
 pub fn check_units(Array[UnitFile]) -> Array[Finding]
 
 pub fn expand_specifiers(String, String, instance? : String) -> String raise ParseError
@@ -40,6 +44,17 @@ pub struct Assignment {
   column : Int32
 }
 
+#derive(@json.ToJson)
+pub struct AuditReport {
+  units : Array[UnitReport]
+  findings : Array[Finding]
+  exposure_score : Double?
+  errors : Int32
+  warnings : Int32
+}
+pub fn AuditReport::render(Self) -> String
+pub fn AuditReport::sarif(Self) -> @json.Json
+
 type Calendar
 pub fn Calendar::next(Self, UtcTime) -> UtcTime?
 pub fn Calendar::next_utc(Self, String, iterations? : Int32) -> Array[String] raise ParseError
@@ -54,6 +69,19 @@ pub(all) struct Diagnostic {
   message : String
 }
 pub impl Show for Diagnostic
+
+#derive(@json.ToJson)
+pub struct Exposure {
+  exposure_score : Double
+  factors : Array[ExposureFactor]
+}
+
+#derive(@json.ToJson)
+pub struct ExposureFactor {
+  setting : String
+  tenths : Int32
+  reason : String
+}
 
 #derive(@json.ToJson)
 pub struct Finding {
@@ -101,6 +129,14 @@ pub fn UnitFile::sections(Self) -> Map[String, Map[String, Array[String]]]
 pub fn UnitFile::values(Self, String, String) -> Array[String]
 pub fn UnitFile::with_dropin(Self, String, source? : String) -> Self raise ParseError
 pub impl @json.ToJson for UnitFile
+
+#derive(@json.ToJson)
+pub struct UnitReport {
+  name : String
+  file : String
+  exposure_score : Double?
+  factors : Array[ExposureFactor]
+}
 
 #derive(Compare, Eq)
 pub struct UtcTime {

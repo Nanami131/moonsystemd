@@ -69,3 +69,64 @@ test "CLI rejects missing arguments and unknown options" {
     assert_true(failed)
   }
 }
+
+///|
+test "directory audit sorts overrides by their names" {
+  let cmd = prepare(["audit", "--format", "text", "units"])
+  let result = cmd.finish([
+    { path: "units/web.service", text: "[Service]\nExecStart=/bin/original", },
+    {
+      path: "units/web.service.d/20-replace.conf",
+      text: "[Service]\nExecStart=\nExecStart=/bin/new",
+    },
+    {
+      path: "units/web.service.d/10-extra.conf",
+      text: "[Service]\nExecStart=/bin/extra",
+    },
+  ])
+  assert_false(result.contains("multiple-exec-start"))
+  assert_true(result.contains("1 units, 0 errors"))
+}
+
+///|
+test "template and instance overrides apply once in specificity order" {
+  let cmd = prepare(["audit", "jobs"])
+  let result = cmd.finish([
+    { path: "jobs/worker@foo.service", text: "[Service]\nExecStart=/worker", },
+    {
+      path: "jobs/worker@.service.d/10.conf",
+      text: "[Service]\nExecStart=/extra",
+    },
+    {
+      path: "jobs/worker@foo.service.d/10.conf",
+      text: "[Service]\nUser=worker",
+    },
+    { path: "jobs/service.d/50.conf", text: "[Service]\nNoNewPrivileges=yes", },
+  ])
+  assert_false(result.contains("multiple-exec-start"))
+  assert_false(result.contains("root-user"))
+  assert_false(result.contains("no-new-privileges"))
+}
+
+///|
+test "audit includes syntax errors while retaining good units" {
+  let cmd = prepare(["audit", "--format=sarif", "demo"])
+  let sarif = cmd.finish([
+    { path: "demo/a.service", text: "[Service]\nExecStart=/a", },
+    { path: "demo/b.timer", text: "[Timer\nOnCalendar=weekly", },
+  ])
+  assert_true(sarif.contains("unit-syntax") && sarif.contains("root-user"))
+  assert_true(sarif.contains("demo/b.timer"))
+}
+
+///|
+test "directory discovery skips unrelated subdirectories and hidden files" {
+  let queue = []
+  queue_files(queue, Inspect("units/"), [
+    "a.target", "demo.timer", "a.target.wants", ".x.service", "a.target.d", "extra.txt",
+  ])
+  assert_eq(queue.length(), 3)
+  assert_true(queue.pop() is Some(Read("units/a.target")))
+  assert_true(queue.pop() is Some(Dropins("units/a.target.d")))
+  assert_true(queue.pop() is Some(Read("units/demo.timer")))
+}

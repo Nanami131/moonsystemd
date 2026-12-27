@@ -15,3 +15,19 @@ fn read_text(path : String) -> String raise @sd.ParseError {
   }
   node_read(path, "utf8")
 }
+
+///|
+#module("node:fs")
+extern "js" fn node_list(
+  path : String,
+  encoding : String,
+) -> FixedArray[String] = "readdirSync"
+
+///|
+fn listing(path : String) -> Array[String]? {
+  if node_exists(path + "/") {
+    Some(node_list(path, "utf8").iter().to_array())
+  } else {
+    None
+  }
+}

@@ -27,6 +27,7 @@ let usage =
   #|  calendar [--from ISO8601-UTC] [--iterations N] [--json] <expr>
   #|  timespan [--json] <duration>
   #|  parse [--dropin FILE]... [--instance NAME] [--json] <unit-file>
+  #|  audit [--format json|sarif|text] <path...>
   #|  --version
 
 ///|
@@ -38,6 +39,7 @@ fn[T] usage_error(message : String) -> T raise @sd.ParseError {
 priv enum Command {
   Ready(String)
   Parse(Options)
+  Audit(Options)
 }
 
 ///|
@@ -51,6 +53,16 @@ fn prepare(args : Array[String]) -> Command raise @sd.ParseError {
   match args {
     ["--version"] => Ready("moonsystemd 0.1.0")
     [] | ["--help"] | ["-h"] => Ready(usage)
+    ["audit", .. tail] => {
+      let opts = parse_options(tail, ["--format"])
+      if opts.positional.is_empty() {
+        usage_error("audit requires at least one file or directory")
+      }
+      if !["json", "sarif", "text"].contains(opts.get("--format", "text")) {
+        usage_error("--format must be json, sarif or text")
+      }
+      Audit(opts)
+    }
     ["parse", .. tail] => {
       let opts = parse_options(tail, ["--json", "--dropin", "--instance"])
       if opts.positional.length() != 1 {
@@ -78,6 +90,7 @@ fn prepare(args : Array[String]) -> Command raise @sd.ParseError {
 fn Command::paths(self : Command) -> Array[String] {
   match self {
     Ready(_) => []
+    Audit(opts) => opts.positional
     Parse(opts) => opts.positional + opts.values.get_or_default("--dropin", [])
   }
 }
@@ -89,6 +102,7 @@ fn Command::finish(
 ) -> String raise @sd.ParseError {
   match self {
     Ready(result) => result
+    Audit(opts) => audit_command(opts, files)
     Parse(opts) => parse_command(opts, files)
   }
 }
@@ -108,8 +122,14 @@ fn main {
   try {
     let cmd = prepare(arguments())
     let files = []
-    for path in cmd.paths() {
-      files.push(Input::{ path, text: read_text(path), })
+    let queue = cmd.jobs()
+    while queue.pop() is Some(job) {
+      let path = job.path()
+      if !(job is Read(_)) && listing(path) is Some(names) {
+        queue_files(queue, job, names)
+      } else {
+        files.push(Input::{ path, text: read_text(path), })
+      }
     }
     println(cmd.finish(files))
   } catch {
@@ -123,8 +143,14 @@ async fn main {
   try {
     let cmd = prepare(arguments())
     let files = []
-    for path in cmd.paths() {
-      files.push(Input::{ path, text: read_text(path), })
+    let queue = cmd.jobs()
+    while queue.pop() is Some(job) {
+      let path = job.path()
+      if !(job is Read(_)) && listing(path) is Some(names) {
+        queue_files(queue, job, names)
+      } else {
+        files.push(Input::{ path, text: read_text(path), })
+      }
     }
     println(cmd.finish(files))
   } catch {
