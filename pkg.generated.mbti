@@ -6,9 +6,15 @@ import {
 }
 
 // Values
+pub fn expand_specifiers(String, String, instance? : String) -> String raise ParseError
+
+pub fn merge_dropins(UnitFile, Array[UnitFile]) -> UnitFile raise ParseError
+
 pub fn parse_calendar(String) -> Calendar raise ParseError
 
 pub fn parse_timespan(String) -> TimeSpan raise ParseError
+
+pub fn parse_unit(String, name? : String, source? : String) -> UnitFile raise ParseError
 
 pub fn parse_utc(String) -> UtcTime raise ParseError
 
@@ -20,6 +26,16 @@ pub fn ParseError::diagnostic(Self) -> Diagnostic
 pub impl Show for ParseError
 
 // Types and methods
+#derive(Eq, @json.ToJson)
+pub struct Assignment {
+  section : String
+  key : String
+  value : String
+  source : String
+  line : Int32
+  column : Int32
+}
+
 type Calendar
 pub fn Calendar::next(Self, UtcTime) -> UtcTime?
 pub fn Calendar::next_utc(Self, String, iterations? : Int32) -> Array[String] raise ParseError
@@ -44,6 +60,22 @@ pub fn TimeSpan::microseconds(Self) -> UInt64?
 pub fn TimeSpan::normalized(Self) -> String
 pub impl Show for TimeSpan
 pub impl @json.ToJson for TimeSpan
+
+pub struct UnitFile {
+  name : String
+  source : String
+  // private fields
+}
+pub fn UnitFile::assignments(Self) -> Array[Assignment]
+pub fn UnitFile::entries(Self, String, String) -> Array[Assignment]
+pub fn UnitFile::get(Self, String, String) -> String?
+pub fn UnitFile::has(Self, String, String) -> Bool
+pub fn UnitFile::instantiate(Self, String) -> Self raise ParseError
+pub fn UnitFile::render(Self) -> String
+pub fn UnitFile::sections(Self) -> Map[String, Map[String, Array[String]]]
+pub fn UnitFile::values(Self, String, String) -> Array[String]
+pub fn UnitFile::with_dropin(Self, String, source? : String) -> Self raise ParseError
+pub impl @json.ToJson for UnitFile
 
 #derive(Compare, Eq)
 pub struct UtcTime {
