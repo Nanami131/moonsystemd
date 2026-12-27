@@ -6,7 +6,11 @@ import {
 }
 
 // Values
+pub fn parse_calendar(String) -> Calendar raise ParseError
+
 pub fn parse_timespan(String) -> TimeSpan raise ParseError
+
+pub fn parse_utc(String) -> UtcTime raise ParseError
 
 // Errors
 pub(all) suberror ParseError {
@@ -16,6 +20,10 @@ pub fn ParseError::diagnostic(Self) -> Diagnostic
 pub impl Show for ParseError
 
 // Types and methods
+type Calendar
+pub fn Calendar::normalized(Self) -> String
+pub impl Show for Calendar
+
 #derive(Eq, @json.ToJson)
 pub(all) struct Diagnostic {
   source : String
@@ -34,6 +42,21 @@ pub fn TimeSpan::microseconds(Self) -> UInt64?
 pub fn TimeSpan::normalized(Self) -> String
 pub impl Show for TimeSpan
 pub impl @json.ToJson for TimeSpan
+
+#derive(Compare, Eq)
+pub struct UtcTime {
+  year : Int32
+  month : Int32
+  day : Int32
+  hour : Int32
+  minute : Int32
+  second : Int32
+  microsecond : Int32
+}
+pub fn UtcTime::iso8601(Self) -> String
+pub fn UtcTime::weekday(Self) -> Int32
+pub impl Show for UtcTime
+pub impl @json.ToJson for UtcTime
 
 // Type aliases
 
