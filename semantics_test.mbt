@@ -281,3 +281,101 @@ test "deep acyclic chain uses an explicit stack" {
   }
   assert_true(@moonsystemd.check_units(units).is_empty())
 }
+
+///|
+test "a cleared command points back to the effective reset" {
+  let merged = service("ExecStart=/bin/old").with_dropin(
+    "[Service]\n# remove the base command\n  ExecStart=\nUser=someone",
+    source="app.service.d/remove.conf",
+  )
+  let missing = issues([merged], "missing-exec-start")
+  assert_eq(missing.length(), 1)
+  assert_eq(missing[0].file, "app.service.d/remove.conf")
+  assert_eq(missing[0].line, 3)
+  assert_eq(missing[0].column, 3)
+  assert_true(merged.get("Service", "ExecStart") == None)
+}
+
+///|
+test "a monotonic trigger reset can remove the final calendar" {
+  let base = @moonsystemd.parse_unit(
+    "[Timer]\nOnCalendar=daily",
+    name="a.timer",
+  )
+  let merged = base.with_dropin("[Timer]\nOnBootSec=", source="drop/15.conf")
+  let reset = issues([merged], "missing-timer-trigger")[0]
+  assert_eq(reset.file, "drop/15.conf")
+  assert_eq(reset.line, 2)
+  guard merged.origin("Timer", "OnCalendar") is Some(at) else {
+    fail("missing grouped provenance")
+  }
+  assert_eq(at.key, "OnBootSec")
+  assert_true(merged.origin("Unit", "Wants") == None)
+}
+
+///|
+test "timer clock triggers are effective only when enabled" {
+  let base = @moonsystemd.parse_unit(
+    "[Timer]\nOnTimezoneChange=off",
+    name="a.timer",
+  )
+  assert_eq(issues([base], "missing-timer-trigger").length(), 1)
+  let clock = base.with_dropin("[Timer]\nOnClockChange=TRUE")
+  assert_true(issues([clock], "missing-timer-trigger").is_empty())
+}
+
+///|
+test "flag unknown sandbox modes without confusing one control for another" {
+  let unit = service(
+    "ExecStart=/bin/a\nProtectHome=strict\nProtectSystem=tmpfs\nPrivateTmp=maybe\nNoNewPrivileges=disabled",
+  )
+  let found = issues([unit], "invalid-setting")
+  assert_eq(found.length(), 4)
+  let fixed = unit.with_dropin(
+    "[Service]\nProtectHome=read-only\nProtectSystem=full\nPrivateTmp=disconnected\nNoNewPrivileges=YES",
+  )
+  assert_true(@moonsystemd.check_units([fixed]).is_empty())
+}
+
+///|
+test "custom X sections may carry opaque application settings" {
+  let unit = service(
+    "ExecStart=/bin/a\n[X-Metadata]\nRestartSec=inherited\nProtectSystem=other",
+  )
+  assert_true(@moonsystemd.check_units([unit]).is_empty())
+}
+
+///|
+test "timer target can name an install alias with a specifier" {
+  let svc = @moonsystemd.parse_unit(
+    "[Service]\nExecStart=/bin/a\n[Install]\nAlias=%p-daily.service",
+    name="task.service",
+  )
+  let timer = @moonsystemd.parse_unit(
+    "[Timer]\nOnCalendar=daily",
+    name="task-daily.timer",
+  )
+  assert_true(@moonsystemd.check_units([svc, timer]).is_empty())
+}
+
+///|
+test "same unit name in two input directories is ambiguous" {
+  let a = @moonsystemd.parse_unit("[Unit]\nDescription=A", name="one/x.target")
+  let b = @moonsystemd.parse_unit("[Unit]\nDescription=B", name="two/x.target")
+  let found = issues([a, b], "duplicate-unit")
+  assert_eq(found.length(), 1)
+  assert_eq(found[0].file, "two/x.target")
+}
+
+///|
+test "cycle traversal begins at the alphabetically first name regardless of length" {
+  let files = [
+    target_unit("b", "After=a-long.target"),
+    target_unit("a-long", "After=b.target"),
+  ]
+  let report = @moonsystemd.audit(files)
+  assert_eq(report.units[0].name, "a-long.target")
+  assert_true(
+    report.findings[0].related == ["a-long.target", "b.target", "a-long.target"],
+  )
+}

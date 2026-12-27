@@ -124,6 +124,7 @@ pub fn UnitFile::environment(Self) -> Map[String, String]
 pub fn UnitFile::get(Self, String, String) -> String?
 pub fn UnitFile::has(Self, String, String) -> Bool
 pub fn UnitFile::instantiate(Self, String) -> Self raise ParseError
+pub fn UnitFile::origin(Self, String, String) -> Assignment?
 pub fn UnitFile::render(Self) -> String
 pub fn UnitFile::sections(Self) -> Map[String, Map[String, Array[String]]]
 pub fn UnitFile::values(Self, String, String) -> Array[String]

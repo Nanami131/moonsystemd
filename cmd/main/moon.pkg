@@ -8,6 +8,16 @@ import {
   "moonbitlang/core/async/fs",
 }
 
+#cfg(any(target="js",target="wasm-gc"))
+import {
+  "moonbitlang/core/encoding/utf8",
+}
+
+#cfg(target="wasm-gc")
+import {
+  "moonbitlang/core/buffer",
+}
+
 pkgtype(kind: "executable")
 
 options(

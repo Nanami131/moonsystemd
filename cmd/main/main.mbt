@@ -117,6 +117,16 @@ fn report_error(e : Error) -> Unit {
 }
 
 ///|
+/// Use the same strict UTF-8 policy as @fs.read_text. Node's default string
+/// decoding would otherwise silently replace malformed input.
+#cfg(any(target="wasm-gc", target="js"))
+fn decode_unit(bytes : Bytes, path : String) -> String raise @sd.ParseError {
+  @utf8.decode(bytes) catch {
+    _ => usage_error("cannot read file '\{path}'")
+  }
+}
+
+///|
 #cfg(any(target="wasm-gc", target="js"))
 fn main {
   try {

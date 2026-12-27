@@ -10,7 +10,7 @@ struct Calendar {
   hour : Field
   minute : Field
   second : Field
-  zone : String
+  zone : Zone
 }
 
 ///|
@@ -108,8 +108,19 @@ fn epoch_spec(text : StringView) -> String raise ParseError {
   if text.length() == 1 {
     calendar_error(1, "empty Unix timestamp")
   }
+  let mut start = 1
+  while start < text.length() && is_space(text[start]) {
+    start += 1
+  }
+  let negative = start < text.length() && text[start] == '-'
+  if negative || (start < text.length() && text[start] == '+') {
+    start += 1
+  }
+  if start == text.length() {
+    calendar_error(start, "expected whole seconds since 1970")
+  }
   let mut seconds = 0UL
-  for i in 1..<text.length() {
+  for i in start..<text.length() {
     if !is_digit(text[i]) {
       calendar_error(i, "expected whole seconds since 1970")
     }
@@ -117,6 +128,9 @@ fn epoch_spec(text : StringView) -> String raise ParseError {
     if seconds >= 7258118400UL {
       calendar_error(i, "Unix timestamp exceeds year 2199")
     }
+  }
+  if negative && seconds != 0UL {
+    calendar_error(start, "timestamp precedes 1970")
   }
   let instant = from_epoch_seconds(seconds)
   date_string(instant.year, instant.month, instant.day) + " " + instant.clock()
@@ -190,19 +204,18 @@ fn first_word(text : StringView) -> (StringView, StringView) {
 }
 
 ///|
-/// Parse systemd 245 calendar syntax in UTC. Out-of-range fields are
+/// Parse systemd 245 calendar syntax with UTC as the default zone. Out-of-range fields are
 /// errors. A valid set of fields with no real date is an empty schedule.
 pub fn parse_calendar(expr : String) -> Calendar raise ParseError {
   if expr.length() > 65536 {
     calendar_error(0, "calendar expression exceeds 64 Ki code units")
   }
   let (body, zone) = match expr.rev_split_once(" ") {
-    Some((prefix, z)) if z.to_lower() == "utc" => (prefix, "UTC")
-    Some((prefix, "GMT" | "Etc/UTC" | "Etc/GMT" as z)) => (prefix, z.to_owned())
-    _ => (expr[:], "")
+    Some((prefix, z)) if lookup_zone(z) is Some(zone) => (prefix, zone)
+    _ => (expr[:], utc_zone(""))
   }
   let (spec, zone) = if body.has_prefix("@") {
-    (epoch_spec(body)[:], "UTC")
+    (epoch_spec(body)[:], utc_zone("UTC"))
   } else {
     (alias_spec(body), zone)
   }
@@ -252,7 +265,7 @@ pub fn Calendar::normalized(self : Calendar) -> String {
     self.minute.render() +
     ":" +
     self.second.render(seconds=true)
-  let zone = if self.zone.is_empty() { "" } else { " " + self.zone }
+  let zone = if self.zone.name.is_empty() { "" } else { " " + self.zone.name }
   weekday_string(self.weekdays) + date + " " + clock + zone
 }
 

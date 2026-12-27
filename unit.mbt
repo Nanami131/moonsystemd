@@ -4,8 +4,7 @@
 pub struct UnitFile {
   name : String
   source : String
-  priv headers : Array[String]
-  priv log : Array[Assignment]
+  priv blocks : Array[SectionBlock]
   priv index : Map[String, Map[String, Array[Assignment]]]
   priv expansion : Specifiers?
 }
@@ -131,39 +130,35 @@ fn repeats(section : String, key : String) -> Bool {
 fn build_unit(
   name : String,
   source : String,
-  headers : Array[String],
-  log : Array[Assignment],
+  blocks : Array[SectionBlock],
   expansion : Specifiers?,
 ) -> UnitFile raise ParseError {
   let index : Map[String, Map[String, Array[Assignment]]] = Map([])
-  for section in headers {
-    if !index.contains(section) {
-      index[section] = Map([])
-    }
-  }
   let groups : Map[String, Map[String, Bool]] = Map([])
-  for entry in log {
-    let section = index[entry.section]
-    let key = entry.key
-    let current = section.get_or_init(key, fn() { [] })
-    if reset_group(entry.section, key) is Some(group) {
-      let related = groups.get_or_init(group, fn() { Map([]) })
-      if entry.value.is_empty() {
-        for sibling in related.keys() {
-          section[sibling].clear()
+  for block in blocks {
+    let section = index.get_or_init(block.name, fn() { Map([]) })
+    for entry in block.entries {
+      let key = entry.key
+      let current = section.get_or_init(key, fn() { [] })
+      if reset_group(entry.section, key) is Some(group) {
+        let related = groups.get_or_init(group, fn() { Map([]) })
+        if entry.value.is_empty() {
+          for sibling in related.keys() {
+            section[sibling].clear()
+          }
+          related.clear()
+        } else {
+          related[key] = true
         }
-        related.clear()
-      } else {
-        related[key] = true
       }
-    }
-    if entry.value.is_empty() {
-      current.clear()
-    } else {
-      if !repeats(entry.section, key) {
+      if entry.value.is_empty() {
         current.clear()
+      } else {
+        if !repeats(entry.section, key) {
+          current.clear()
+        }
+        current.push(entry)
       }
-      current.push(entry)
     }
   }
   if expansion is Some(spec) {
@@ -186,13 +181,17 @@ fn build_unit(
       }
     }
   }
-  { name, source, headers, log, index, expansion, }
+  { name, source, blocks, index, expansion, }
 }
 
 ///|
 /// Return original assignments, including resets, in physical file order.
 pub fn UnitFile::assignments(self : UnitFile) -> Array[Assignment] {
-  self.log.copy()
+  let result = []
+  for block in self.blocks {
+    result.append(block.entries)
+  }
+  result
 }
 
 ///|
@@ -261,13 +260,14 @@ pub fn merge_dropins(
   base : UnitFile,
   dropins : Array[UnitFile],
 ) -> UnitFile raise ParseError {
-  let headers = base.headers.copy()
-  let log = base.log.copy()
-  for layer in dropins {
-    headers.append(layer.headers)
-    log.append(layer.log)
+  if dropins.is_empty() {
+    return base
   }
-  build_unit(base.name, base.source, headers, log, base.expansion)
+  let blocks = base.blocks.copy()
+  for layer in dropins {
+    blocks.append(layer.blocks)
+  }
+  build_unit(base.name, base.source, blocks, base.expansion)
 }
 
 ///|
@@ -287,7 +287,7 @@ pub fn UnitFile::instantiate(
   instance : String,
 ) -> UnitFile raise ParseError {
   let spec = specifiers(self.name, Some(instance))
-  build_unit(spec.name, self.source, self.headers, self.log, Some(spec))
+  build_unit(spec.name, self.source, self.blocks, Some(spec))
 }
 
 ///|
@@ -322,10 +322,41 @@ pub fn UnitFile::render(self : UnitFile) -> String {
       if entries.is_empty() {
         lines.push(key + "=")
       }
+    }
+    // An empty member can reset sibling directives (e.g. timer triggers).
+    // Emit clears before the values they must leave in place.
+    for key, entries in section {
       for item in entries {
         lines.push(key + "=" + item.value)
       }
     }
   }
   lines.join("\n")
+}
+
+///|
+/// Locate the raw directive that determines this setting, even if a reset
+/// removed its last effective value. Includes shared list resets.
+pub fn UnitFile::origin(
+  self : UnitFile,
+  section : String,
+  key : String,
+) -> Assignment? {
+  let group = reset_group(section, key)
+  for block in self.blocks.rev_iter() {
+    if block.name != section {
+      continue
+    }
+    for entry in block.entries.rev_iter() {
+      if entry.key == key ||
+        (
+          entry.value.is_empty() &&
+          group is Some(_) &&
+          reset_group(section, entry.key) == group
+        ) {
+        return Some(entry)
+      }
+    }
+  }
+  None
 }

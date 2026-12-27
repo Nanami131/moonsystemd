@@ -45,42 +45,53 @@ fn check_identifier(
 }
 
 ///|
+/// Keep a block per physical header, including repeated and empty sections.
+/// A long section name is hashed once per header, never once per key.
+priv struct SectionBlock {
+  name : String
+  entries : Array[Assignment]
+}
+
+///|
 fn parse_logical(
   text : StringView,
   source : String,
   line : Int32,
   column : Int32,
-  section : String,
-  sections : Array[String],
-  records : Array[Assignment],
-) -> String raise ParseError {
+  blocks : Array[SectionBlock],
+) -> Unit raise ParseError {
   if text.has_prefix("[") {
     if !text.has_suffix("]") {
       unit_error(source, line, column, "section header must end with ']'")
     }
-    let name = text[1:text.length() - 1].trim()
-    check_identifier(name, source, line, column + 1)
-    let section = name.to_owned()
-    sections.push(section)
-    return section
+    let inner = text[1:text.length() - 1]
+    let left = inner.trim_start()
+    let name = left.trim_end()
+    check_identifier(
+      name,
+      source,
+      line,
+      column + 1 + inner.length() - left.length(),
+    )
+    blocks.push({ name: name.to_owned(), entries: [], })
+    return
   }
   guard text.split_once("=") is Some((key, value)) else {
     unit_error(source, line, column, "expected Key=Value")
   }
   let key = key.trim_end()
   check_identifier(key, source, line, column)
-  if section.is_empty() {
+  guard blocks.last() is Some(block) else {
     unit_error(source, line, column, "assignment outside a [Section]")
   }
-  records.push({
-    section,
+  block.entries.push({
+    section: block.name,
     key: key.to_owned(),
     value: value.trim().to_owned(),
     source,
     line,
     column,
   })
-  section
 }
 
 ///|
@@ -92,9 +103,8 @@ pub fn parse_unit(
   source? : String,
 ) -> UnitFile raise ParseError {
   let source = source.unwrap_or(name)
-  let sections : Array[String] = []
-  let records : Array[Assignment] = []
-  let mut section = ""
+  let blocks : Array[SectionBlock] = []
+  let mut count = 0
   let pending = StringBuilder()
   let mut length = 0
   let mut start = 0
@@ -113,7 +123,7 @@ pub fn parse_unit(
     if left.is_empty() || left.has_prefix("#") || left.has_prefix(";") {
       continue
     }
-    if records.length() + sections.length() >= 65536 {
+    if count >= 65536 {
       unit_error(source, line, 1, "too many unit entries")
     }
     if start == 0 {
@@ -143,14 +153,13 @@ pub fn parse_unit(
       pending.reset()
       value[:]
     }
-    section = parse_logical(
-      logical, source, start, column, section, sections, records,
-    )
+    parse_logical(logical, source, start, column, blocks)
+    count += 1
     start = 0
     length = 0
   }
   if start != 0 {
     unit_error(source, start, column, "unterminated line continuation")
   }
-  build_unit(basename(name), source, sections, records, None)
+  build_unit(basename(name), source, blocks, None)
 }

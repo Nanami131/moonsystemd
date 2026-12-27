@@ -130,3 +130,29 @@ test "directory discovery skips unrelated subdirectories and hidden files" {
   assert_true(queue.pop() is Some(Dropins("units/a.target.d")))
   assert_true(queue.pop() is Some(Read("units/demo.timer")))
 }
+
+///|
+test "late short filename supersedes early long filename in a directory" {
+  let output = prepare(["audit", "units"]).finish([
+    { path: "units/run.service", text: "[Service]\nExecStart=/old", },
+    {
+      path: "units/run.service.d/10-long-description.conf",
+      text: "[Service]\nUser=root\nExecStart=/second",
+    },
+    {
+      path: "units/run.service.d/90.conf",
+      text: "[Service]\nUser=app\nExecStart=\nExecStart=/new",
+    },
+  ])
+  assert_false(output.contains("root-user"))
+  assert_false(output.contains("multiple-exec-start"))
+}
+
+///|
+test "drop-in ordering follows UTF-8 scalar order, including supplementary characters" {
+  let names = ["😀.conf", "90.conf", "10-long.conf", "\uE000.conf", "9.conf"]
+  names.sort_by(compare_filenames)
+  assert_true(
+    names == ["10-long.conf", "9.conf", "90.conf", "\uE000.conf", "😀.conf"],
+  )
+}

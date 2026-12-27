@@ -220,7 +220,10 @@ fn check_service(unit : UnitFile, findings : Array[Finding]) -> Unit {
     unit.get("Service", "ExecStop") is Some(_)) {
     findings.push(
       unit.finding(
-        "missing-exec-start", "error", "Service has no effective ExecStart= command",
+        "missing-exec-start",
+        "error",
+        "Service has no effective ExecStart= command",
+        at?=unit.origin("Service", "ExecStart"),
       ),
     )
   }
@@ -320,10 +323,70 @@ fn duration_key(key : String) -> Bool {
 }
 
 ///|
-fn check_time_values(unit : UnitFile, findings : Array[Finding]) -> Unit {
+fn mode_valid(key : String, value : String) -> Bool {
+  match key {
+    "PrivateTmp"
+    | "ProtectSystem"
+    | "ProtectHome"
+    | "PrivateDevices"
+    | "ProtectKernelTunables"
+    | "ProtectKernelLogs"
+    | "ProtectKernelModules"
+    | "NoNewPrivileges"
+    | "LockPersonality"
+    | "PrivateNetwork"
+    | "DynamicUser"
+    | "MemoryDenyWriteExecute"
+    | "RestrictRealtime"
+    | "RestrictSUIDSGID"
+    | "DefaultDependencies"
+    | "AllowIsolate"
+    | "RemainAfterExit"
+    | "Accept"
+    | "Persistent"
+    | "WakeSystem"
+    | "OnClockChange"
+    | "OnTimezoneChange" =>
+      match value.to_lower() {
+        "1"
+        | "yes"
+        | "on"
+        | "true"
+        | "y"
+        | "t"
+        | "0"
+        | "no"
+        | "off"
+        | "false"
+        | "n"
+        | "f" => true
+        "full" | "strict" => key == "ProtectSystem"
+        "read-only" | "tmpfs" => key == "ProtectHome"
+        "disconnected" => key == "PrivateTmp"
+        _ => false
+      }
+    _ => true
+  }
+}
+
+///|
+fn check_settings(unit : UnitFile, findings : Array[Finding]) -> Unit {
   let mut triggers = 0
   for section, settings in unit.index {
+    if section.has_prefix("X-") {
+      continue
+    }
     for key, entries in settings {
+      if entries.last() is Some(item) && !mode_valid(key, item.value) {
+        findings.push(
+          unit.finding(
+            "invalid-setting",
+            "error",
+            "Invalid boolean or mode for " + key + "=",
+            at=item,
+          ),
+        )
+      }
       if section == "Timer" && is_timer_trigger(key) {
         triggers += entries.length()
       }
@@ -385,7 +448,10 @@ fn check_time_values(unit : UnitFile, findings : Array[Finding]) -> Unit {
     !yes(unit.get("Timer", "OnTimezoneChange").unwrap_or("")) {
     findings.push(
       unit.finding(
-        "missing-timer-trigger", "error", "Timer has no OnCalendar= or monotonic trigger",
+        "missing-timer-trigger",
+        "error",
+        "Timer has no OnCalendar= or monotonic trigger",
+        at?=unit.origin("Timer", "OnCalendar"),
       ),
     )
   }

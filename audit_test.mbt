@@ -259,3 +259,59 @@ test "empty reports remain valid SARIF runs" {
   }
   assert_true(run["results"] is Array([]))
 }
+
+///|
+test "an empty unit mask cannot expose a running service" {
+  let report = @moonsystemd.audit([
+    @moonsystemd.parse_unit("", name="x.service"),
+  ])
+  assert_true(report.exposure_score == None)
+  assert_true(report.units[0].exposure_score == None)
+  assert_true(report.findings.is_empty())
+}
+
+///|
+test "a reset of User= restores the implicit root identity" {
+  let file = hardened_service().with_dropin(
+    "[Service]\nUser=",
+    source="90-root.conf",
+  )
+  let report = @moonsystemd.audit([file])
+  assert_eq(report.findings.length(), 1)
+  assert_eq(report.findings[0].file, "90-root.conf")
+  assert_eq(report.findings[0].rule_id, "root-user")
+  assert_true(report.exposure_score == Some(1.8))
+}
+
+///|
+test "network denials and explicit allow exceptions change residual exposure" {
+  let base = hardened_service().with_dropin("[Service]\nPrivateNetwork=no")
+  assert_eq(@moonsystemd.assess_security(base).exposure_score, 0.4)
+  let denied = base.with_dropin("[Service]\nIPAddressDeny=0.0.0.0/0 ::/0")
+  assert_eq(@moonsystemd.assess_security(denied).exposure_score, 0.0)
+  let exception = denied.with_dropin("[Service]\nIPAddressAllow=localhost")
+  assert_eq(@moonsystemd.assess_security(exception).exposure_score, 0.1)
+  let open = exception.with_dropin("[Service]\nIPAddressAllow=any")
+  assert_eq(@moonsystemd.assess_security(open).exposure_score, 0.4)
+}
+
+///|
+test "syscall deny list covers less than a system service allow list" {
+  let unit = hardened_service().with_dropin(
+    "[Service]\nSystemCallFilter=\nSystemCallFilter=~@mount",
+  )
+  assert_eq(@moonsystemd.assess_security(unit).exposure_score, 0.2)
+  let permissive = unit.with_dropin("[Service]\nSystemCallFilter=")
+  assert_eq(@moonsystemd.assess_security(permissive).exposure_score, 0.3)
+}
+
+///|
+test "SARIF preserves Windows drive letters and encodes reserved characters" {
+  let file = @moonsystemd.parse_unit(
+    "[Service]\nExecStart=/bin/run",
+    name="demo.service",
+    source="C:\\my units\\test#1.service",
+  )
+  let output = @moonsystemd.audit([file]).sarif().stringify()
+  assert_true(output.contains("file:///C:/my%20units/test%231.service"))
+}

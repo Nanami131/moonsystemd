@@ -6,14 +6,14 @@ extern "js" fn node_exists(path : String) -> Bool = "existsSync"
 
 ///|
 #module("node:fs")
-extern "js" fn node_read(path : String, encoding : String) -> String = "readFileSync"
+extern "js" fn node_read(path : String) -> Bytes = "readFileSync"
 
 ///|
 fn read_text(path : String) -> String raise @sd.ParseError {
   if !node_exists(path) || node_exists(path + "/") {
     usage_error("cannot read file '\{path}'")
   }
-  node_read(path, "utf8")
+  decode_unit(node_read(path), path)
 }
 
 ///|

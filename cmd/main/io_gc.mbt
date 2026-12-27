@@ -22,7 +22,19 @@ fn read_char(input : Host) -> Int32 = "__moonbit_fs_unstable" "string_read_char"
 fn finish_read(input : Host) -> Unit = "__moonbit_fs_unstable" "finish_read_string"
 
 ///|
-fn gc_read(path : Host) -> Host = "__moonbit_fs_unstable" "read_file_to_string"
+fn gc_read(path : Host) -> Int32 = "__moonbit_fs_unstable" "read_file_to_bytes_new"
+
+///|
+fn gc_content() -> Host = "__moonbit_fs_unstable" "get_file_content"
+
+///|
+fn begin_bytes(input : Host) -> Host = "__moonbit_fs_unstable" "begin_read_byte_array"
+
+///|
+fn read_byte(input : Host) -> Int32 = "__moonbit_fs_unstable" "byte_array_read_byte"
+
+///|
+fn end_bytes(input : Host) -> Unit = "__moonbit_fs_unstable" "finish_read_byte_array"
 
 ///|
 fn gc_is_dir(path : Host) -> Bool = "__moonbit_fs_unstable" "is_dir"
@@ -75,10 +87,20 @@ fn from_host(data : Host) -> String {
 ///|
 fn read_text(path : String) -> String raise @sd.ParseError {
   let file = host_path(path)
-  if !gc_exists(file) || gc_is_dir(file) {
+  if gc_read(file) != 0 {
     usage_error("cannot read file '\{path}'")
   }
-  from_host(gc_read(file))
+  let input = begin_bytes(gc_content())
+  let bytes = @buffer.Buffer()
+  while true {
+    let b = read_byte(input)
+    if b < 0 {
+      break
+    }
+    bytes.write_byte(b.to_byte())
+  }
+  end_bytes(input)
+  decode_unit(bytes.to_bytes(), path)
 }
 
 ///|

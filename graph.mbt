@@ -128,7 +128,7 @@ fn check_cycles(
   findings : Array[Finding],
 ) -> Unit {
   let names = by_name.keys().to_array()
-  names.sort()
+  names.sort_by(String::lexical_compare)
   let out : Map[String, Array[OrderingEdge]] = Map([])
   let incoming : Map[String, Array[String]] = Map([])
   for n in names {
@@ -152,7 +152,7 @@ fn check_cycles(
     seen[root] = true
     while stack.pop() is Some(node) {
       component[node] = true
-      if node < first {
+      if node.lexical_compare(first) < 0 {
         first = node
       }
       for prev in incoming[node] {
@@ -286,13 +286,17 @@ pub fn check_units(units : Array[UnitFile]) -> Array[Finding] {
     }
   }
   for unit in units {
+    // A zero-length file (including a mask) starts no process.
+    if unit.blocks.is_empty() {
+      continue
+    }
     if unit.name.has_suffix(".service") {
       check_service(unit, findings)
     }
     if unit.name.has_suffix(".timer") {
       check_timer_target(unit, known, findings)
     }
-    check_time_values(unit, findings)
+    check_settings(unit, findings)
   }
   check_conflicts(units, findings)
   check_cycles(by_name, findings)

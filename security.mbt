@@ -310,7 +310,7 @@ fn security_findings(unit : UnitFile, findings : Array[Finding]) -> Unit {
         "root-user",
         "warning",
         "Service runs as root. Use User= or DynamicUser=yes when possible.",
-        at?=unit.last("Service", "User"),
+        at?=unit.origin("Service", "User"),
       ),
     )
   }
@@ -340,7 +340,7 @@ fn security_findings(unit : UnitFile, findings : Array[Finding]) -> Unit {
         "no-new-privileges",
         "warning",
         "NoNewPrivileges=yes is not set. Review whether exec may gain privileges.",
-        at?=unit.last("Service", "NoNewPrivileges"),
+        at?=unit.origin("Service", "NoNewPrivileges"),
       ),
     )
   }
@@ -350,7 +350,7 @@ fn security_findings(unit : UnitFile, findings : Array[Finding]) -> Unit {
         "broad-capabilities",
         "warning",
         "CapabilityBoundingSet= is unrestricted or permits CAP_SYS_ADMIN. Retain only required capabilities.",
-        at?=unit.last("Service", "CapabilityBoundingSet"),
+        at?=unit.origin("Service", "CapabilityBoundingSet"),
       ),
     )
   }

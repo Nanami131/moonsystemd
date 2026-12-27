@@ -199,3 +199,49 @@ test "zero iterations and excessive counts" {
   }
   assert_true(failed)
 }
+
+///|
+test "v245 open minute step carries the overshoot before rechecking" {
+  sequence("*:0/7", "2026-12-27T23:59:59Z", [
+    "2026-12-28T00:07:00Z", "2026-12-28T00:14:00Z",
+  ])
+  sequence("*:0..59/7", "2026-12-27T23:59:59Z", [
+    "2026-12-28T00:00:00Z", "2026-12-28T00:07:00Z",
+  ])
+}
+
+///|
+test "open hour and month steps can skip their initial anchor" {
+  sequence("0/5:00", "2026-12-27T23:59:59Z", [
+    "2026-12-28T05:00:00Z", "2026-12-28T10:00:00Z",
+  ])
+  sequence("*-01/5-01", "2026-12-27T23:59:59Z", [
+    "2027-06-01T00:00:00Z", "2027-11-01T00:00:00Z", "2028-06-01T00:00:00Z",
+  ])
+}
+
+///|
+test "re-evaluate all predicates after a short-month carry" {
+  sequence("*-*-01,31", "2024-02-28", [
+    "2024-03-31T00:00:00Z", "2024-04-01T00:00:00Z",
+  ])
+  sequence("*-*-01..31/5", "2096-02-29", [
+    "2096-03-06T00:00:00Z", "2096-03-11T00:00:00Z",
+  ])
+}
+
+///|
+test "sub-second carry retains the fractional part" {
+  sequence("*:*:0/15.5", "2026-12-27T23:59:59Z", [
+    "2026-12-28T00:00:15.500000Z", "2026-12-28T00:00:31Z", "2026-12-28T00:00:46.500000Z",
+    "2026-12-28T00:01:15.500000Z",
+  ])
+}
+
+///|
+test "epoch integer syntax includes a positive sign and signed zero" {
+  canonical("@ +1", "1970-01-01 00:00:01 UTC")
+  canonical("@-0", "1970-01-01 00:00:00 UTC")
+  bad_calendar("@-2")
+  bad_calendar("@+")
+}

@@ -36,8 +36,21 @@ fn Job::path(self : Job) -> String {
 }
 
 ///|
+/// The default String comparator orders by length first. Drop-in precedence
+/// uses UTF-8 filename order, which has the same order as Unicode scalars.
+fn compare_filenames(a : String, b : String) -> Int32 {
+  for pair in a.iter().zip(b.iter()) {
+    let (left, right) = pair
+    if left != right {
+      return left.to_int() - right.to_int()
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
 fn queue_files(queue : Array[Job], job : Job, names : Array[String]) -> Unit {
-  names.sort()
+  names.sort_by(compare_filenames)
   let dir = job.path().trim_end(chars="/").to_owned() + "/"
   for name in names.rev_iter() {
     if name.has_prefix(".") || name.contains("/") {
@@ -124,7 +137,7 @@ fn audit_command(opts : Options, files : Array[Input]) -> String {
       }
     }
     let names = selected.keys().to_array()
-    names.sort()
+    names.sort_by(compare_filenames)
     let overlays = names.map(fn(name) { selected[name] })
     effective.push(
       if overlays.is_empty() {

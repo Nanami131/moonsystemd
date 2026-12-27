@@ -155,6 +155,18 @@ fn parse_field(
   let unique : Array[Term] = []
   for term in terms {
     if unique.last() != Some(term) {
+      // systemd 245 applies the February adjustment cumulatively to
+      // sorted, distinct end-of-month terms. For example ~28 is valid,
+      // ~1,28 is not, and ~1..28,2..25 is valid (bounds 28, 25).
+      if reverse {
+        let limit = high - 3 * unique.length()
+        if term.start > limit || term.end > limit {
+          calendar_error(
+            offset,
+            "month-end list term exceeds systemd 245 limit of \{limit}",
+          )
+        }
+      }
       unique.push(term)
     }
   }

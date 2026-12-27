@@ -29,7 +29,14 @@ pub fn audit(
   diagnostics~ : Array[Diagnostic] = [],
 ) -> AuditReport {
   let ordered = units.copy()
-  ordered.sort_by_key(fn(unit) { (unit.name, unit.source) })
+  ordered.sort_by(fn(a, b) {
+    let order = a.name.lexical_compare(b.name)
+    if order == 0 {
+      a.source.lexical_compare(b.source)
+    } else {
+      order
+    }
+  })
   let findings = check_units(ordered)
   for d in diagnostics {
     findings.push({
@@ -47,6 +54,7 @@ pub fn audit(
   let mut highest : Double? = None
   for unit in ordered {
     let (score, factors) = if unit.name.has_suffix(".service") &&
+      !unit.blocks.is_empty() &&
       !unit.action_only() {
       let exposure = assess_security(unit)
       security_findings(unit, findings)
@@ -65,8 +73,22 @@ pub fn audit(
       factors,
     })
   }
-  findings.sort_by_key(fn(item) {
-    (item.file, item.line, item.column, item.rule_id, item.message)
+  findings.sort_by(fn(a, b) {
+    let path = a.file.lexical_compare(b.file)
+    if path != 0 {
+      return path
+    }
+    if a.line != b.line {
+      return a.line.compare(b.line)
+    }
+    if a.column != b.column {
+      return a.column.compare(b.column)
+    }
+    let rule = a.rule_id.lexical_compare(b.rule_id)
+    if rule != 0 {
+      return rule
+    }
+    a.message.lexical_compare(b.message)
   })
   let mut errors = 0
   let mut warnings = 0

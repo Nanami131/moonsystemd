@@ -281,3 +281,19 @@ test "timestamps retain fractional precision" {
   assert_eq(time.iso8601(), "2000-02-29T12:34:56.510000Z")
   assert_eq(time.microsecond, 510000)
 }
+
+///|
+test "month-end list limits follow sorted distinct terms on v245" {
+  canonical("*-*~25,25,1", "*-*~01,25 00:00:00")
+  canonical("*-*~1..28,02..25,03..22", "*-*~01..28,02..25,03..22 00:00:00")
+  bad_calendar("*-*~28,1")
+  bad_calendar("*-*~1,26/24")
+  bad_calendar("*-*~1..28,2..25,3..23")
+}
+
+///|
+test "a low starting offset may have a high end before a later point" {
+  canonical("*-*~25,6..26", "*-*~06..26,25 00:00:00")
+  bad_calendar("*-*~25,6..26,8")
+  bad_calendar("*-*~1,2,3,4,5,6,7,8")
+}

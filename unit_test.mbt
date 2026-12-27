@@ -297,3 +297,51 @@ test "invalid instance rejected without changing original" {
   assert_true(failed)
   assert_eq(file.name, "jobs-worker@.service")
 }
+
+///|
+test "a megabyte section name is indexed per block, not per assignment" {
+  let section = "X".repeat(1000000)
+  let file = @moonsystemd.parse_unit(
+    "[" + section + "]\n" + "K=1\n".repeat(60000),
+  )
+  assert_eq(file.assignments().length(), 60000)
+  assert_true(file.get(section, "K") == Some("1"))
+}
+
+///|
+test "2 Mi code units on a malformed line produce a bounded diagnostic" {
+  unit_error_at("[Service]\n" + "a".repeat(2097152), 2, 1)
+}
+
+///|
+test "large continued value reports the original line without recursion" {
+  let input = "[Service]\nExecStart=/bin/app \\\n" +
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\\n".repeat(33000)
+  unit_error_at(input, 2, 1)
+}
+
+///|
+test "many short directives cannot overrun the entry budget" {
+  unit_error_at("[Unit]\n" + "Description=ok\n".repeat(65536), 65537, 1)
+}
+
+///|
+test "explicit expansion has a per-value budget" {
+  let file = service("ExecStart=" + "%i".repeat(12000))
+  let caught = try {
+    ignore(file.instantiate("a".repeat(100)))
+    false
+  } catch {
+    e => e.diagnostic().line == 2
+  }
+  assert_true(caught)
+}
+
+///|
+test "rendered timer resets never erase sibling triggers on replay" {
+  let original = @moonsystemd.parse_unit(
+    "[Timer]\nOnBootSec=1s\nOnCalendar=\nOnBootSec=5min",
+  )
+  let copy = @moonsystemd.parse_unit(original.render())
+  assert_true(original.sections() == copy.sections())
+}
