@@ -6,6 +6,7 @@ import {
 }
 
 // Values
+pub fn parse_timespan(String) -> TimeSpan raise ParseError
 
 // Errors
 pub(all) suberror ParseError {
@@ -23,6 +24,16 @@ pub(all) struct Diagnostic {
   message : String
 }
 pub impl Show for Diagnostic
+
+#derive(Eq)
+pub(all) enum TimeSpan {
+  Finite(UInt64)
+  Infinity
+}
+pub fn TimeSpan::microseconds(Self) -> UInt64?
+pub fn TimeSpan::normalized(Self) -> String
+pub impl Show for TimeSpan
+pub impl @json.ToJson for TimeSpan
 
 // Type aliases
 

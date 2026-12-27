@@ -2,7 +2,7 @@ import {
   "moonbitlang/core/json",
 }
 
-pkgtype(kind: "library")
+pkgtype(kind: "foreign_library")
 
 options(
   link: { "native": { "cc-link-flags": "-lpthread" } },
