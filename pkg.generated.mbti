@@ -6,9 +6,13 @@ import {
 }
 
 // Values
+pub fn check_units(Array[UnitFile]) -> Array[Finding]
+
 pub fn expand_specifiers(String, String, instance? : String) -> String raise ParseError
 
 pub fn merge_dropins(UnitFile, Array[UnitFile]) -> UnitFile raise ParseError
+
+pub fn ordering_edges(Array[UnitFile]) -> Array[OrderingEdge]
 
 pub fn parse_calendar(String) -> Calendar raise ParseError
 
@@ -51,6 +55,26 @@ pub(all) struct Diagnostic {
 }
 pub impl Show for Diagnostic
 
+#derive(@json.ToJson)
+pub struct Finding {
+  rule_id : String
+  level : String
+  unit : String
+  file : String
+  line : Int32
+  column : Int32
+  message : String
+  related : Array[String]
+}
+
+#derive(@json.ToJson)
+pub struct OrderingEdge {
+  before : String
+  after : String
+  owner : String
+  assignment : Assignment
+}
+
 #derive(Eq)
 pub(all) enum TimeSpan {
   Finite(UInt64)
@@ -68,6 +92,7 @@ pub struct UnitFile {
 }
 pub fn UnitFile::assignments(Self) -> Array[Assignment]
 pub fn UnitFile::entries(Self, String, String) -> Array[Assignment]
+pub fn UnitFile::environment(Self) -> Map[String, String]
 pub fn UnitFile::get(Self, String, String) -> String?
 pub fn UnitFile::has(Self, String, String) -> Bool
 pub fn UnitFile::instantiate(Self, String) -> Self raise ParseError
