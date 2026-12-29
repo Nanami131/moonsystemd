@@ -1,139 +1,165 @@
 # moonsystemd
 
-在提交前检查 systemd 配置。输入 unit 和 drop-in 文本，就能读出生效的命令、推算定时器的下一次 UTC 触发时间、找出跨文件的启动顺序环，并把审计结果导出为 JSON 或 SARIF 2.1.0。
+一个离线检查 systemd 配置的 MoonBit 库和命令行工具。把两个目录交给它，看哪些设置真正发生了变化、哪个覆盖文件引入了启动环、哪些服务放宽了权限。也可以只算一条 `OnCalendar=` 接下来何时触发。
 
-根包 `nanami131/moonsystemd` 和 [CLI](cmd/main) 均用 MoonBit 编写，只依赖标准库和目标运行时。分析过程不连接 PID 1，不启动服务，不执行 unit 里的命令，也不调用外部分析器。许可证为 [MIT](LICENSE)。
+只读传入的文件。分析不连接 PID 1，不执行 unit 中的命令，也不依赖系统安装 systemd。根包只用 MoonBit 标准库。
 
-[公开接口](pkg.generated.mbti) · [四端复验](#verify)
+[可运行的库示例](GUIDE.mbt.md) · [命令与预期输出](CLI.md) · [公开接口](pkg.generated.mbti) · [复验](#verify) · [MIT](LICENSE)
 
-## 一分钟复现一次错误覆盖
+## 一分钟复现一次发布回归
 
-在仓库根目录运行。`examples/incident` 只用于分析，里面故意保留了几种配置错误。
+在仓库根目录运行。需要 MoonBit 工具链，下面用 native，也可以把第一条命令的目标换成 `js` 并安装 Node.js。
 
 ```sh
-moon run cmd/main --target native -- audit examples/incident
+moon run cmd/main --target native -- audit examples/rollout/before
 ```
 
-报告里有一条指向 [10-replace.conf 第 3 行](examples/incident/api.service.d/10-replace.conf#L3) 的 `multiple-exec-start`。原服务的启动命令仍在，新的又追加了一条。下面这个正确的覆盖文件先写了空的 `ExecStart=`，再写新命令。
+```text
+collect.service  exposure_score=4.6/10
+collect.path -> collect.service [exact]
+collect.socket -> collect.service [exact]
+collect.timer -> collect.service [exact]
+4 units, 0 errors, 0 warnings
+```
+
+这三个入口都能启动采集服务。现在多放两个 drop-in，再比较生效配置。
 
 ```sh
 moon build --target native
 ms=_build/native/debug/build/cmd/main/main.exe
-"$ms" parse --dropin examples/10-replace.conf --instance blue \
-  --json examples/queue-worker@.service
+"$ms" diff examples/rollout/before examples/rollout/after
+```
+
+输出开头是 `modified collect.service  exposure 4.6 -> 6.7`，末行是 `2 units changed, 5 new findings, 0 resolved`。从报告点回原文件，可以找到三个容易漏掉的细节。
+
+- [40-compat.conf 第 2 行](examples/rollout/after/collect.service.d/40-compat.conf#L2) 写了 `Before=collect.path`。路径单元本来就排在被触发的服务之前，两个方向合起来成环。
+- [同一文件第 5、7 行](examples/rollout/after/collect.service.d/40-compat.conf#L5) 清空 `User=`，服务恢复默认 root 身份。又设置了 `RemainAfterExit=yes`，上一次任务退出后仍处于 active，整点到来时可能不会再启动。
+- [50-network.conf](examples/rollout/after/collect.socket.d/50-network.conf) 换成了数据报监听，却要求每条连接派生一个实例。这里应使用 `Accept=no`。若确实需要按连接启动，则应改用面向连接的监听，并提供 `collect@.service`。
+
+示例只用于分析。要核对修复效果，交换两个目录再跑一次。原有的五项问题将出现在 `resolved` 中。
+
+## 接到 CI
+
+```sh
+"$ms" audit --format sarif --fail-on error examples/rollout/after > _build/review.sarif
+"$ms" diff --format json --fail-on regression examples/rollout/before examples/rollout/after
+```
+
+上面两条命令均会写完报告并返回 **1**。省略 `--fail-on` 时，检查完成就返回 **0**，便于由调用方处理报告。
+
+| 命令 | 可选门槛 | 何时返回 1 |
+| --- | --- | --- |
+| `audit` | `error` / `warning` | 有错误 / 有错误或警告 |
+| `diff` | `change` / `regression` | 有生效配置或诊断变化 / 有新增错误、警告或既有服务的任一风险项变差 |
+| 两者 | `never`（默认） | 不因检查结果改变退出码 |
+
+参数错误、读取失败、单文件解析失败返回 **2**。批量 `audit` 将 unit 语法错误记作 `unit-syntax`，跳过受影响的单元，继续检查其余文件。`diff` 若遇到语法错误会直接返回 2，避免把解析失败误报为文件删除。诊断和报告均写到标准输出。
+
+```text
+audit [--layered] [--format json|sarif|text] [--fail-on error|warning|never] <path...>
+diff [--format json|text] [--fail-on regression|change|never] <before> <after>
+parse [--dropin FILE]... [--instance NAME] [--json] <unit-file>
+timers [--layered] [--from ISO8601-UTC] [--iterations N] [--json] <path...>
+calendar [--from ISO8601-UTC] [--iterations N] [--json] <expr>
+timespan [--json] <duration>
+```
+
+支持 `--key=value`、`--` 参数分隔符和 `--version`。含星号的表达式建议用单引号括起来。
+
+## 多目录覆盖与来源
+
+```sh
+"$ms" audit --layered examples/roots/etc examples/roots/run examples/roots/lib
+```
+
+```text
+worker.service  exposure_score=5.6/10
+worker.service  apply examples/roots/run/service.d/10.conf
+worker.service  apply examples/roots/etc/worker.service.d/20.conf
+worker.service  skip examples/roots/lib/worker.service.d/20.conf
+1 units, 0 errors, 0 warnings
+```
+
+默认各目录独立，同名 unit 会报 `duplicate-unit`。`--layered` 把参数当作从高到低的搜索路径，适合在本地重放从机器上导出的目录。
+
+1. 同名主文件只取最先遇到的一份。零字节主文件视作屏蔽，通用覆盖文件不会使它重新生效。
+2. 同名 `.conf` 按 systemd 245 的顺序选择。逐个根目录查找名称相关的覆盖，目录内先看完整名称，再看模板和从长到短的短横线前缀。所有根目录都找过后，才按相同的根目录次序看 `service.d/` 等类型目录。
+3. 被选中的文件按 UTF-8 文件名排序后重放。落选文件的语法不会影响结果。`layers` 列出主文件、依次应用的文件和被遮蔽的文件。
+
+只扫描目录顶层的 unit 和相应的 `.d/*.conf`，不遍历 `.wants/` 或 `.requires/`。单独传入文件时只分析传入的集合。不会查询主机的实际加载路径、符号链接关系或安装状态。
+
+### 单个模板的覆盖与展开
+
+```sh
+"$ms" parse --dropin examples/10-replace.conf --instance blue --json examples/queue-worker@.service
 ```
 
 ```json
 {"name":"queue-worker@blue.service","sections":{"Unit":{"Description":"Queue blue on queue-worker@blue.service"},"Service":{"Type":"simple","User":"worker","ExecStart":["/opt/bin/new-worker blue --role=worker --literal=%i"],"Environment":["MODE=live"],"NoNewPrivileges":"yes","CapabilityBoundingSet":[]}}}
 ```
 
-[覆盖原文](examples/10-replace.conf) 中间的整行注释没有混进启动参数。`%i` 变成 `blue`，`%j` 取前缀末段 `worker`，`%%i` 只展开一次，留下字面量 `%i`。
+`parse` 按手工指定的次序应用 `--dropin`。可重复传入，也可在一个选项后连续列出多个 `.conf`。标量通常以后写为准，列表保留顺序。空值在 JSON 中分别表示为 `""` 和 `[]`。有几处值得单独留意。
 
-## 命令行
+- `ExecStart=` 先清空再写新命令。[错误示例](examples/incident/api.service.d/10-replace.conf) 漏掉了清空，运行 `"$ms" audit examples/incident` 可看到两条命令的冲突。
+- 定时条件共享复位，监听地址、路径监视条件也各自共享复位。例如空的 `PathChanged=` 可以同时移除旧的 `DirectoryNotEmpty=`。具体列表见 [unit.mbt](unit.mbt)。
+- 依赖边只能追加。空的 `After=`、`Requires=` 等不会移除旧边。按 systemd 245 的行为，Timer 和 Path 的首个非空 `Unit=` 绑定目标，后续赋值会触发 `ignored-activation-target`。绑定值无效时工具会诊断，不尝试猜测管理器如何恢复。
+- `--instance` 支持 `%n %N %p %P %i %I %j %J %f %t %S %E %C %L %T %V %%`。未知代码原样保留，系统目录使用固定默认值。不会加载主机环境、用户数据库或 `EnvironmentFile=`。
 
-以下示例沿用前面的 `ms` 变量。也可以用 `moon run cmd/main --target js --` 后接相同的命令和参数。
+## 报告怎么读
 
-```text
-calendar [--from ISO8601-UTC] [--iterations N] [--json] <expr>
-timespan [--json] <expr>
-parse [--dropin FILE]... [--instance NAME] [--json] <unit-file>
-audit [--format json|sarif|text] <path...>
-```
+### audit
 
-支持 `--key=value` 和 `--` 参数分隔符。建议把表达式放在单引号中，防止终端展开星号。输出和可读诊断写到标准输出。参数、时间表达式、文件读取或单文件语法失败时退出码为 2。批量审计会收集语法错误并继续检查其余文件，报告完成时返回 0。CI 可依据 JSON 中的 `errors` 和 `warnings` 自定门槛。
+- `activations` 列出请求名 `target` 和找到的定义名 `definition`。`resolution` 区分直接匹配、模板、别名、缺失、空定义、歧义、无效引用和离线无法展开的引用。`Accept=yes` 默认寻找同名的 `@.service`。缺失警告只针对这批输入，声明了 `Alias=` 也不保证线上已经启用。
+- `findings` 带规则、级别、文件和从 1 开始的行列。列按 UTF-16 代码单元计算。跨文件的另一处依据在 `evidence` 中，对应 SARIF 2.1.0 的 `relatedLocations`。每个成环的强连通分量给一条真实闭环。图中包含显式 `Before=/After=` 和已解析目标的触发顺序，不把多个实例合并成同一个模板节点。
+- `exposure_score` 取进程型服务的最大值，无可评分服务时省略。每个服务将 `factors[].tenths` 相加再除以 10，最高取 10。例如默认 root 计 1.8 分，未限制能力边界计 1.2 分。具体理由和权重见 [security.mbt](security.mbt)。这是一套静态估计，不复刻 `systemd-analyze security` 的版本权重，也不判断运行时内核能力。
 
-### 月末、星期和不可能的日期
+### diff
 
-```sh
-"$ms" calendar --from 2026-12-31T23:59:59Z --iterations 5 \
-  --json 'Mon..Fri *-*~01 18:00:00'
-```
+两边各传一个文件或目录，按文件名匹配 unit。改名会表现为删除和新增。按节名和键比较生效值，保留同键列表内的次序，忽略注释、文件移动、相同行为的覆盖来源变化。不会把 `60s` 和 `1min` 等不同字面值归一成同一配置。
 
-```json
-{"normalized":"Mon..Fri *-*~01 18:00:00","next_utc":["2027-03-31T18:00:00Z","2027-04-30T18:00:00Z","2027-05-31T18:00:00Z","2027-06-30T18:00:00Z","2027-08-31T18:00:00Z"]}
-```
+- `changes[].settings` 同时保留两侧的值和来源。缺失字段表示没有这个键，空数组表示已清空。共享复位时，`after_reset` 还能指向另一个键。
+- `introduced` 和 `resolved` 按单元名、规则、级别、消息和关联单元匹配，重复问题按出现次数抵消。行号变化不会重新打开旧问题。
+- `regression` 还会比较两边都能评分的同名服务。即使总分均已封顶，某个控制项放宽仍会被发现。新增或移除服务没有可比的旧分数，仍会比较诊断。
 
-1、2、7 月的最后一天都在周末。要找每月最后一个星期五，可以用 `Fri *-*~01..07 18:00:00`。
+## 把多个 timer 排到一张时间表
 
 ```sh
-"$ms" calendar --from 2026-12-31T23:59:59Z --iterations 5 --json 'Fri *-*-13 00:00:00'
-"$ms" calendar --from 2026-01-01T00:00:00Z --json '2027-02-29'
-"$ms" calendar --json '24:00'
+"$ms" timers --from 2027-01-04T08:59:59Z --iterations 4 examples/schedule
 ```
 
 ```text
-{"normalized":"Fri *-*-13 00:00:00","next_utc":["2027-08-13T00:00:00Z","2028-10-13T00:00:00Z","2029-04-13T00:00:00Z","2029-07-13T00:00:00Z","2030-09-13T00:00:00Z"]}
-{"normalized":"2027-02-29 00:00:00","next_utc":[]}
-OnCalendar:1:1: value must be in 0..23
+2027-01-04T09:00:00Z  cache.timer -> warm@cache.service  examples/schedule/cache.timer:3 (2 matches)
+2027-01-04T09:00:00Z  report.timer -> report.service  examples/schedule/report.timer:2
+2027-01-04T09:30:00Z  report.timer -> report.service  examples/schedule/report.timer:3
+2027-01-04T10:00:00Z  cache.timer -> warm@cache.service  examples/schedule/cache.timer:3
+cache.timer  non-calendar triggers omitted
 ```
 
-- 严格晚于 `--from`。为了让每次构建结果可复现，省略时基准固定为 `1970-01-01T00:00:00Z`。默认取 1 次，可取 0 到 100000 次。基准支持日期、UTC 时间和 1 至 6 位小数秒。
-- 对齐本机 systemd 245 的语法和 1970–2199 搜索窗口。支持星期集合、双点区间、数字锚点步长、月末倒数、别名、整秒 `@timestamp` 和秒字段的小数。该版本接受 `*:0/15`，拒绝 `*:*/15`。为限制畸形输入的成本，表达式最多 65,536 个 UTF-16 代码单元，每个数字字段最多 256 项。
-- 合法日历找不到未来日期时返回空数组。语法错误会返回非零退出码。规范化仅供展示，例如 245 会把 `00:00:00..02` 显示成 `*-*-* 00:00:*`，求值始终保留原区间。
-- 默认 UTC。可显式使用 UTC、GMT、Etc/GMT 偏移及部分命名时区，包括上海、东京、加德满都、新加坡、伦敦、柏林、纽约和悉尼。完整名单及夏令时规则在 [zone.mbt](zone.mbt)。输出一律是 UTC。未收录的区域会报错。内置规则不覆盖整套 IANA 数据，也不会自动获取将来的政策调整。
+工作日 9 点，`cache.timer` 的整点规则和[高峰规则](examples/schedule/cache.timer.d/30-peak.conf)同时命中，只算一次，位置指向首条命中规则。不同 timer 同时触发则按名称排列。`--iterations` 限制整张表的事件数。库用标准库优先队列，每条日历规则只保留一个待合并的时间点。
 
-### 微秒时长
+这里只列 UTC 日历计划，不模拟开机时刻、服务状态、随机延迟、精度窗口或停机补触发。含其他触发条件的 timer 会列在 `non_calendar` 中。目标名来自配置，是否能找到定义请另用 `audit` 检查。无效日历会定位到原文件并返回 2。
+
+## 时间表达式
 
 ```sh
+"$ms" calendar --from 2026-12-31T23:59:59Z --iterations 2 --json 'Mon..Fri *-*~01 18:00:00'
 "$ms" timespan --json '1year 1month 1.5h 5us'
-"$ms" timespan --json infinity
-"$ms" timespan --json '-1s'
 ```
 
 ```text
+{"normalized":"Mon..Fri *-*~01 18:00:00","next_utc":["2027-03-31T18:00:00Z","2027-04-30T18:00:00Z"]}
 {"microseconds":34192800000005,"normalized":"1y 1month 1h 30min 5us"}
-{"microseconds":"infinity","normalized":"infinity"}
-TimeSpan:1:1: negative durations are not allowed
 ```
 
-裸数字按秒计。`M` 是月，`m` 是分。年固定为 31,557,600 秒，月固定为 2,629,800 秒。`TimeSpan` 的小数按每一位的单位权重截断，`OnCalendar` 的秒字段则舍入到微秒。解析时检查单项和累加溢出，保留无穷大的特殊值。
+1、2 月最后一天都在周末。要找每月最后一个星期五，用 `Fri *-*~01..07 18:00:00`。
 
-有限时长以十进制整数原样写入 JSON。超过 `2^53−1` 时，普通 JS `JSON.parse` 的 `Number` 可能失去精度。需要完整精度时，用能保留大整数的 JSON 读取器，或直接调用返回 `UInt64?` 的 `TimeSpan::microseconds()`。
+- 从严格晚于 `--from` 的时间开始，默认基准是 `1970-01-01T00:00:00Z`。默认 1 次，可取 0–100000 次。搜索范围是 1970–2199 年，合法但无匹配的日历返回空数组。支持星期集合、区间、步长、倒数日、别名、整秒时间戳及小数秒。按 systemd 245 语法写 `*:0/15`。当步长不能整除 60 时，`*:0/7` 和显式区间 `*:0..59/7` 在跨小时处可能不同。规范化串仅供展示。
+- 默认时区 UTC。内置部分命名时区和夏令时规则，见 [zone.mbt](zone.mbt)。未收录的区域会报错。不会自动加载 IANA 数据或未来的政策更新。
+- 时长裸数字按秒计。`M` 是月，`m` 是分。年固定为 31,557,600 秒，月固定为 2,629,800 秒。有限时长用十进制整数输出，`infinity` 单独表示。超过 `2^53−1` 时 JS 的普通数字可能失去精度，库接口可直接取得 `UInt64?`。
 
-### 配置复位与来源
+## 在另一个 MoonBit 模块中使用
 
-- `parse` 依照 `--dropin` 给出的顺序叠加，可重复此选项，也可在单个选项后连续传入多个 `.conf`。空值清空，标量以后写为准，命令、环境、依赖、定时条件等可重复键保留每次赋值。JSON 中标量为字符串，列表为字符串数组。清空后分别为 `""` 和 `[]`。
-- `OnCalendar=` 与单调定时条件共享复位，`Listen*`、`Condition*` 和 `Assert*` 也按各自的列表复位。重复键表见 [unit.mbt](unit.mbt)。未列出的指令默认作为标量保留。依赖的空值按本库的配置重放模型处理，实际管理器对移除依赖有额外限制。
-- 传入 `--instance` 后展开 `%n %N %p %P %i %I %j %J %f %t %S %E %C %L %T %V %%`。未知代码原样保留。主机目录采用系统管理器的固定默认值。不会读取主机环境、`EnvironmentFile=` 或用户数据库。
-- 文本按 UTF-8 读取，支持 BOM 和 CRLF。文件、行、列均来自原始输入，行列从 1 开始，列按 UTF-16 代码单元计。单个物理行或逻辑行最多 1,048,576 个代码单元，单文件最多 65,536 个逻辑条目，含节头。单项展开上限同逻辑行，实例化后的值总计至多 16,777,216 个代码单元。
-
-### 目录审计与 SARIF
-
-```sh
-"$ms" audit --format text examples/incident |
-  grep -E 'exposure_score=10|ordering-cycle|multiple-exec-start|^4 units'
-"$ms" audit examples/hardened.service
-```
-
-```text
-api.service  exposure_score=10/10
-examples/incident/api.service:3:1: error [ordering-cycle] After=/Before= ordering cycle: api.service -> cache.service -> db.service -> api.service
-examples/incident/api.service.d/10-replace.conf:3:1: error [multiple-exec-start] Multiple ExecStart= commands for Type=simple. Only Type=oneshot allows more than one. Clear ExecStart= before replacing it in a drop-in.
-4 units, 6 errors, 5 warnings
-hardened.service  exposure_score=0/10
-1 units, 0 errors, 0 warnings
-```
-
-```sh
-"$ms" audit --format json examples/incident > _build/report.json
-"$ms" audit --format sarif examples/incident > _build/report.sarif
-```
-
-目录模式读取顶层 unit 和对应的 `.d/*.conf`。类型、短横线前缀、模板和具体单元目录中，同名文件取更具体的一份，再按文件名字典序重放。单独传文件时只分析传入的集合。不会递归搜寻整台机器或把 `.wants` 子目录当作新单元。
-
-审计覆盖启动命令数量、服务类型与重启策略、常用布尔和沙箱模式、时间值、触发器、直接的 `Requires` 与 `Conflicts` 矛盾，以及 `After` 和 `Before` 构成的顺序环。每个成环的强连通分量给出一条真实闭合路径。孤儿 Timer 只表示在输入集合及其声明的别名、模板中找不到目标。SARIF 的 `ruleId`、`level`、`message.text` 与 `locations` 可直接关联到源文件。
-
-`exposure_score` 的范围是 0–10，越高表示暴露越多。按 [security.mbt](security.mbt) 中 20 个基线控制项累加，默认 root 计 1.8 分、能力边界未限制计 1.2 分、未开启 `NoNewPrivileges` 计 1 分。根目录可写、高权限的 `AmbientCapabilities`和 `+` 特权命令另加风险。将每项 `factors[].tenths` 相加再除以 10，最高取 10。汇总取进程型服务中的最大值。没有可评分服务时，库返回 `None`，JSON 省略汇总的 `exposure_score`。没有评分的单元也省略该字段。
-
-这是对提交文件的静态估计。它不复刻 `systemd-analyze security` 的全部版本权重，不查询运行中进程、内核特性、隐式依赖或管理器默认配置。0 分也不能证明服务在实际环境中安全。
-
-## 从另一个 MoonBit 模块直接导入
-
-无需发布到 Mooncakes。把本仓库和新建的 `consumer/` 放在同一父目录，在父目录创建 `moon.work`。
-
-```text
-members = ["moonsystemd", "consumer"]
-```
+把本仓库和 `consumer/` 放在同一父目录，在父目录建 `moon.work`，内容为 `members = ["moonsystemd", "consumer"]`。无需在线发布。
 
 `consumer/moon.mod`
 
@@ -159,155 +185,52 @@ options(link: { "native": { "cc-link-flags": "-lpthread" } })
 
 ```moonbit
 fn main {
-  try {
-    let base = @sd.parse_unit(
-      "[Service]\nExecStart=/old\nUser=worker",
-      name="queue-worker@.service",
-    )
-    let patch = @sd.parse_unit(
-      "[Service]\nExecStart=\nExecStart=/new %i %%i",
-      name="10.conf",
-    )
-    let unit = @sd.merge_dropins(base, [patch]).instantiate("blue")
-    println(unit.values("Service", "ExecStart").join(" "))
-    let cal = @sd.parse_calendar("Fri *-*-13")
-    println(cal.next_utc("2026-12-31T23:59:59Z", iterations=2).join(", "))
-    println(@sd.parse_timespan("1.5h 5us").microseconds().unwrap_or(0UL))
-    println(@sd.audit([unit]).render())
-  } catch {
-    e => println(e.diagnostic())
+  let set = @sd.resolve_units([
+    { path: "sync.path", text: "[Path]\nPathChanged=/run/inbox" },
+    { path: "sync.service", text: "[Service]\nExecStart=/bin/sync" },
+  ])
+  let report = set.audit()
+  for edge in report.activations {
+    println("\{edge.trigger} -> \{edge.target}")
   }
 }
 ```
 
-在 `consumer/` 中运行 `moon run . --frozen --target native`。开头三行应为下列内容，随后是暴露度和两条警告。
+在 `consumer/` 运行 `moon run . --frozen --target native`，输出 `sync.path -> sync.service`。更多例子见 [GUIDE.mbt.md](GUIDE.mbt.md)，其中的代码随 `moon test` 一起执行。
 
-```text
-/new blue %i
-2027-08-13T00:00:00Z, 2028-10-13T00:00:00Z
-5400000005
-```
-
-| 要做的事 | 根包入口 |
+| 用途 | 根包入口 |
 | --- | --- |
-| 查看原始记录、有效值、最后一次复位 | `unit.assignments()`、`unit.entries(section, key)`、`unit.origin(section, key)` |
-| 取最后值、所有值、区分缺失与清空 | `unit.get(...)`、`unit.values(...)`、`unit.has(...)` |
-| 解析覆盖文本、获取显式环境 | `unit.with_dropin(text, source="90.conf")`、`unit.environment()` |
-| 从已校验的时刻推进一步 | `cal.next(@sd.parse_utc(from))` 返回 `UtcTime?` |
-| 单独检查顺序边或语义 | `@sd.ordering_edges(units)`、`@sd.check_units(units)` |
-| 检查沙箱、导出报告 | `@sd.assess_security(unit)`、`@sd.audit(units).sarif()` |
+| 解析和合并 | `parse_unit`、`merge_dropins`、`resolve_units`、`UnitFile::instantiate` |
+| 追查来源 | `assignments`、`entries`、`origin`、`get`、`values`、`has`、`environment` |
+| 检查依赖 | `activations`、`ordering_edges`（仅显式顺序）、`check_units` |
+| 评估与比较 | `assess_security`、`audit`、`UnitSet::audit`、`AuditReport::sarif`、`diff` |
+| 计算时间 | `forecast`、`parse_calendar`、`parse_utc`、`Calendar::next`、`Calendar::next_utc`、`parse_timespan` |
 
 <a id="verify"></a>
-## 四端复验
+## 复验
 
-实测工具链为 `moon 0.1.20261218`、`moonc v1.0.0-rc3+59b6157b9`、Node.js 22.23.1、Ubuntu 20.04。项目没有第三方模块依赖。
+已用 `moon 0.1.20261218`、`moonc v1.0.0-rc3+59b6157b9`、Node.js 22.23.1 在 Ubuntu 20.04 上测试。四个目标为 native、js、wasm、wasm-gc。
 
 ```sh
 moon fmt --check
-moon check --deny-warn
 moon check --target all --deny-warn
 moon test --target all --deny-warn
-moon test --target all --release --deny-warn
 moon build --target all --deny-warn
-moon build --target all --release --deny-warn
+moon testcli test CLI.md
 ```
 
-`all` 在该版本覆盖 `wasm-gc`、`wasm`、`js`、`native`。可以把 `all` 换成其中一个目标单独运行。根包没有主机 I/O。CLI 在 native 和 WASI 使用标准库文件接口，在 JS 声明 Node 内置 `node:fs` 只读方法，在 Wasm-GC 使用 `moonrun` 的文件接口。后两者需要对应宿主。项目没有 C 源文件、C FFI 或子进程调用。
+- `bash scripts/check.sh` 同时验证调试和优化构建、公开接口、CLI 的真实退出码与四端输出，还会生成本地文档和模块压缩包。需要 Bash、Node.js 及完整 MoonBit 工具链。
+- `bash scripts/check.sh --system-units` 额外读取 `/lib/systemd/system` 下非符号链接的 service、timer、socket、path，逐字节对比四端报告，核对 JSON 与 SARIF 的规则和位置。
+- `bash scripts/reference.sh` 在 native 调试构建后与 systemd 245 对照日历、时长和临时 unit。需要可用的 `systemd-analyze verify`，用 `--time-only` 可只对照时间。脚本不安装或启动服务。
 
-当前工具链在 glibc 2.31 上链接 native 测试需要 `-lpthread`。给普通库加此链接选项时，整模块构建会尝试链接一个缺少 `main` 的可执行文件。因此根包选用 `pkgtype(kind: "foreign_library")` 产生静态库，供 MoonBit 使用的接口仍由根包直接导出。`cmd/main` 才是 CLI。
+### 适用边界
 
-### 本地验证记录
+单元文本按 UTF-8 读取，支持 BOM、CRLF 和跨注释续行。单个物理行或逻辑行最多 1,048,576 个 UTF-16 代码单元，单文件最多 65,536 个逻辑条目。实例化后的值合计最多 16,777,216 个代码单元。日历表达式最多 65,536 个代码单元，每个数字字段最多 256 项。
 
-以下是 2026 年 12 月 28 日在本机的开发验证记录。各批次可能存在重叠，不能相加作为独立样本数。仓库自动测试可独立运行，批量对拍使用的是开发期生成的输入。
+工具只检查已实现的指令和顺序约束。未知指令默认保留为标量。端口检查覆盖 Internet 端口范围和部分地址族组合，不探测网卡、端口占用或虚拟机套接字。线上行为仍受管理器版本、默认依赖和运行环境影响。
 
-| 检查 | 范围和结果 |
-| --- | --- |
-| 仓库自动测试 | 调试和优化构建每端各 233 项通过。包括 [512 种三节点有向图、230 年月末及多层覆盖性质测试](properties_test.mbt)。 |
-| 时间对拍 | 本机 `systemd 245.4-4ubuntu3.24`。7,866 条不同日历输入，2,511 条匹配、5,355 条共同拒绝。5,342 条不同时长输入，2,525 条匹配、2,817 条共同拒绝。 |
-| 追加日历边界 | 7,190 组复合列表和区间、6,400 组进位、3,896 组时区用例分别核对。官方 CLI 显示到秒，日历小数秒另由库测试断言。时长核对十进制微秒和可读串。 |
-| 发行版文件 | `/lib/systemd/system` 顶层 195 个 service、23 个 socket、12 个 timer，排除符号链接。230 个均解析，字段存在性检查通过。四端逐文件 JSON 一致，调试和优化构建的整批三种报告也分别逐字节一致。 |
-| 报告 | 该批文件有 0 个语义错误、535 个静态风险提示。逐项检查 SARIF 规则索引、级别、消息、路径、行和列。未使用在线 Schema 验证服务。 |
-| 大输入 | 11 类各 2 MiB 的输入，包括长行、密集续行、空行、NUL 和扩展放大。四端正常返回结果或有界诊断。另用逐项递增的 UTC 参考序列核对了连续 100,000 次整秒和 100,000 次微秒触发。 |
+根包无主机 I/O。CLI 在 native 和 WASI 使用标准库文件接口，JS 使用 Node 内置文件接口，Wasm-GC 使用 `moonrun` 文件接口。glibc 2.31 下 native 链接需要 `-lpthread`，根包采用 `foreign_library` 生成静态库，命令行入口在 [cmd/main](cmd/main)。
 
-在装有 systemd 245 的开发机，可以手动对照下面的两个例子。正式库和 CLI 运行时都不需要它。
+## 许可
 
-```sh
-TZ=UTC LC_ALL=C systemd-analyze calendar \
-  --base-time='2026-12-31 23:59:59 UTC' --iterations=5 'Mon..Fri *-*~01 18:00:00'
-TZ=UTC LC_ALL=C systemd-analyze timespan '1year 1month 1.5h 5us'
-```
-
-用以下 Bash 片段对本机发行版文件逐个复查。它只读取普通文件，将临时输出放在项目构建目录。发行版和安装的软件包会影响文件数量。
-
-```bash
-set -eu
-ms=_build/native/debug/build/cmd/main/main.exe
-js=_build/js/debug/build/cmd/main/main.js
-mkdir -p _build/compare
-units=()
-for file in /lib/systemd/system/*.{service,socket,timer}; do
-  if [[ -L "$file" || ! -f "$file" ]]; then continue; fi
-  units+=("$file")
-  "$ms" parse --json "$file" > _build/compare/native
-  node "$js" parse --json "$file" > _build/compare/js
-  cmp _build/compare/native _build/compare/js
-  for target in wasm wasm-gc; do
-    moonrun "_build/$target/debug/build/cmd/main/main.wasm" -- \
-      parse --json "$file" > "_build/compare/$target"
-    cmp _build/compare/native "_build/compare/$target"
-  done
-done
-echo "checked ${#units[@]} unit files"
-"$ms" audit --format sarif "${units[@]}" > _build/compare/units.sarif
-```
-
-本机对上述报告执行 `sha256sum _build/compare/units.sarif`，得到 `06b8ff85e094b49fbace4b352eeccc4e41ecfd507ddb4632514d525827bd8f63`。路径或文件集变化都会改变这个值。
-
-<details>
-<summary>用 Bash 自动核对 16 个 systemd 245 参考样例</summary>
-
-这段可选的开发检查只比较官方输出中的规范化串、绝对时间、微秒值和可读时长，忽略随当前时间变化的 `From now`。`diff` 返回非零即可看到第一处差异。
-
-```bash
-set -euo pipefail
-export TZ=UTC LC_ALL=C
-ms=_build/native/debug/build/cmd/main/main.exe
-for expr in 'Mon..Fri *-*~01 18:00:00' 'Fri *-*-13' '*:0/7' '*:0..59/7' \
-            '2027-02-29' '2026-04-31' '*-02-29' 'Mon..Fri 09,17:30' 'quarterly'; do
-  expected=$(systemd-analyze calendar --iterations=5 \
-    --base-time='2026-12-31 23:59:59 UTC' -- "$expr" | awk '
-    /Normalized form:/ { sub(/^.*form: +/, ""); sub(/ +$/, ""); print "Normalized: " $0 }
-    /Next elapse:|Iter\. #/ {
-      sub(/^ *[^:]*: +/, "")
-      if (++i == 1) printf "Next UTC: "
-      print ($1 == "never" ? "[]" : $2 "T" $3 "Z")
-    }')
-  actual=$("$ms" calendar --from 2026-12-31T23:59:59Z --iterations 5 "$expr")
-  diff -u <(echo "$expected") <(echo "$actual")
-done
-for span in '1year' '1month' '1.23456789min' '2h30min' '20us' '9223372036854775807us' infinity; do
-  expected=$(systemd-analyze timespan -- "$span" | awk '
-    $1 == "us:" { us = $2 }
-    $1 == "Human:" {
-      sub(/^ *Human: +/, ""); sub(/ +$/, "")
-      if ($0 == "infinity") us = "\"infinity\""
-      printf "{\"microseconds\":%s,\"normalized\":\"%s\"}\n", us, $0
-    }')
-  diff -u <(echo "$expected") <("$ms" timespan --json "$span")
-done
-echo '16 reference cases passed'
-```
-
-</details>
-
-<details>
-<summary>复查根包测试覆盖</summary>
-
-在干净检出中执行。Wasm-GC 测试对根包覆盖了 1,579 / 1,699 个编译器插桩点。这里不含命令行入口。文件读取、参数及退出码另外以真实进程验证。
-
-```sh
-moon test --target wasm-gc --enable-coverage --deny-warn
-moon coverage report -p nanami131/moonsystemd -f full_summary
-```
-
-</details>
+代码、示例和文档采用 [MIT 许可证](LICENSE)。仓库不附带 systemd 源码、发行版 unit 文件或第三方运行时。分发副本时请保留版权和许可声明。

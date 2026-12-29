@@ -39,9 +39,9 @@ fn parse_options(
     if !allowed.contains(key) {
       usage_error("unknown option '\{key}'")
     }
-    let value = if key == "--json" {
+    let value = if key == "--json" || key == "--layered" {
       if inline is Some(_) {
-        usage_error("--json takes no value")
+        usage_error("\{key} takes no value")
       }
       "true"
     } else if inline is Some(v) {

@@ -23,23 +23,44 @@ fn is_timer_trigger(key : String) -> Bool {
 }
 
 ///|
-/// Some superficially different directives share a single resettable list.
-fn reset_group(section : String, key : String) -> String? {
-  match section {
-    "Timer" if is_timer_trigger(key) => Some("Timer")
-    "Socket" if key.has_prefix("Listen") => Some("Listen")
-    "Unit" if key.has_prefix("Condition") => Some("Condition")
-    "Unit" if key.has_prefix("Assert") => Some("Assert")
-    "Path" if key.has_prefix("Path") || key == "DirectoryNotEmpty" =>
-      Some("Path")
-    _ => None
+/// In systemd 245 the first nonempty Timer/Path Unit= binds the trigger.
+/// A later assignment cannot redirect it, even in a drop-in.
+fn binds_trigger(section : String, key : String) -> Bool {
+  (section == "Timer" || section == "Path") && key == "Unit"
+}
+
+///|
+fn is_listener(key : String) -> Bool {
+  match key {
+    "ListenStream"
+    | "ListenDatagram"
+    | "ListenSequentialPacket"
+    | "ListenFIFO"
+    | "ListenSpecial"
+    | "ListenNetlink"
+    | "ListenMessageQueue"
+    | "ListenUSBFunction" => true
+    _ => false
   }
 }
 
 ///|
-fn repeats(section : String, key : String) -> Bool {
-  if reset_group(section, key) is Some(_) {
-    return true
+fn is_watch(key : String) -> Bool {
+  match key {
+    "PathExists"
+    | "PathExistsGlob"
+    | "PathChanged"
+    | "PathModified"
+    | "DirectoryNotEmpty" => true
+    _ => false
+  }
+}
+
+///|
+/// Dependency directives add edges. An empty list cannot remove existing ones.
+fn is_dependency(section : String, key : String) -> Bool {
+  if section != "Unit" {
+    return false
   }
   match key {
     "After"
@@ -53,14 +74,37 @@ fn repeats(section : String, key : String) -> Bool {
     | "Conflicts"
     | "OnFailure"
     | "OnSuccess"
-    | "RequiresMountsFor"
-    | "WantsMountsFor"
-    | "Documentation"
     | "PropagatesReloadTo"
     | "ReloadPropagatedFrom"
     | "JoinsNamespaceOf"
     | "PropagatesStopTo"
-    | "StopPropagatedFrom"
+    | "StopPropagatedFrom" => true
+    _ => false
+  }
+}
+
+///|
+/// Some superficially different directives share a single resettable list.
+fn reset_group(section : String, key : String) -> String? {
+  match section {
+    "Timer" if is_timer_trigger(key) => Some("Timer")
+    "Socket" if is_listener(key) => Some("Listen")
+    "Unit" if key.has_prefix("Condition") => Some("Condition")
+    "Unit" if key.has_prefix("Assert") => Some("Assert")
+    "Path" if is_watch(key) => Some("Path")
+    _ => None
+  }
+}
+
+///|
+fn repeats(section : String, key : String) -> Bool {
+  if reset_group(section, key) is Some(_) || is_dependency(section, key) {
+    return true
+  }
+  match key {
+    "RequiresMountsFor"
+    | "WantsMountsFor"
+    | "Documentation"
     | "Alias"
     | "Also"
     | "WantedBy"
@@ -140,6 +184,9 @@ fn build_unit(
     for entry in block.entries {
       let key = entry.key
       let current = section.get_or_init(key, fn() { [] })
+      if binds_trigger(entry.section, key) && !current.is_empty() {
+        continue
+      }
       if reset_group(entry.section, key) is Some(group) {
         let related = groups.get_or_init(group, fn() { Map([]) })
         if entry.value.is_empty() {
@@ -152,7 +199,9 @@ fn build_unit(
         }
       }
       if entry.value.is_empty() {
-        current.clear()
+        if !is_dependency(entry.section, key) {
+          current.clear()
+        }
       } else {
         if !repeats(entry.section, key) {
           current.clear()
@@ -342,13 +391,27 @@ pub fn UnitFile::origin(
   section : String,
   key : String,
 ) -> Assignment? {
+  if binds_trigger(section, key) {
+    for block in self.blocks {
+      if block.name != section {
+        continue
+      }
+      for entry in block.entries {
+        if entry.key == key && !entry.value.is_empty() {
+          return Some(entry)
+        }
+      }
+    }
+  }
+  let additive = is_dependency(section, key) &&
+    self.get(section, key) is Some(_)
   let group = reset_group(section, key)
   for block in self.blocks.rev_iter() {
     if block.name != section {
       continue
     }
     for entry in block.entries.rev_iter() {
-      if entry.key == key ||
+      if (entry.key == key && !(additive && entry.value.is_empty())) ||
         (
           entry.value.is_empty() &&
           group is Some(_) &&

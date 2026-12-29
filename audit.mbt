@@ -15,6 +15,8 @@ pub struct UnitReport {
 #derive(@json.ToJson)
 pub struct AuditReport {
   units : Array[UnitReport]
+  layers : Array[UnitLayers]
+  activations : Array[Activation]
   findings : Array[Finding]
   exposure_score : Double?
   errors : Int32
@@ -37,7 +39,7 @@ pub fn audit(
       order
     }
   })
-  let findings = check_units(ordered)
+  let (findings, activations) = analyze(ordered)
   for d in diagnostics {
     findings.push({
       rule_id: "unit-syntax",
@@ -48,6 +50,7 @@ pub fn audit(
       column: d.column,
       message: d.message,
       related: [],
+      evidence: [],
     })
   }
   let reports = []
@@ -100,7 +103,15 @@ pub fn audit(
       warnings += 1
     }
   }
-  { units: reports, findings, exposure_score: highest, errors, warnings, }
+  {
+    units: reports,
+    layers: [],
+    activations,
+    findings,
+    exposure_score: highest,
+    errors,
+    warnings,
+  }
 }
 
 ///|
@@ -110,6 +121,24 @@ pub fn AuditReport::render(self : AuditReport) -> String {
     if entry.exposure_score is Some(value) {
       lines.push("\{entry.name}  exposure_score=\{value}/10")
     }
+  }
+  for layer in self.layers {
+    if layer.masked {
+      lines.push("\{layer.name}  masked by \{layer.base}")
+    }
+    for file in layer.dropins {
+      lines.push("\{layer.name}  apply \{file}")
+    }
+    for file in layer.shadowed {
+      lines.push("\{layer.name}  skip \{file}")
+    }
+  }
+  for edge in self.activations {
+    let via = match edge.definition {
+      Some(name) if name != edge.target => " " + name
+      _ => ""
+    }
+    lines.push("\{edge.trigger} -> \{edge.target} [\{edge.resolution}\{via}]")
   }
   for f in self.findings {
     lines.push(
@@ -124,7 +153,12 @@ pub fn AuditReport::render(self : AuditReport) -> String {
 
 ///|
 fn artifact_uri(path : String) -> String {
-  let path = path.replace_all(old="\\", new="/")
+  // A backslash inside a Unix unit name can be a literal \xNN escape.
+  let path = if path.length() >= 3 && path[1] == ':' && path[2] == '\\' {
+    path.replace_all(old="\\", new="/")
+  } else {
+    path
+  }
   let uri = path
     .split("/")
     .map(fn(part) { @percent.encode(part) })
@@ -146,6 +180,17 @@ fn artifact_uri(path : String) -> String {
 }
 
 ///|
+fn physical_location(file : String, line : Int32, column : Int32) -> Json {
+  {
+    "artifactLocation": { "uri": Json::string(artifact_uri(file)) },
+    "region": {
+      "startLine": Json::Json(line),
+      "startColumn": Json::Json(column),
+    },
+  }
+}
+
+///|
 /// Produce SARIF 2.1.0 with a stable rule catalog and source locations.
 /// Relative paths are kept relative, absolute paths become file URIs.
 pub fn AuditReport::sarif(self : AuditReport) -> Json {
@@ -162,15 +207,16 @@ pub fn AuditReport::sarif(self : AuditReport) -> Json {
       })
       index
     })
-    let region : Json = {
-      "startLine": Json::Json(item.line),
-      "startColumn": Json::Json(item.column),
-    }
     let location : Json = {
-      "physicalLocation": {
-        "artifactLocation": { "uri": Json::string(artifact_uri(item.file)) },
-        "region": region,
-      },
+      "physicalLocation": physical_location(item.file, item.line, item.column),
+    }
+    let related : Array[Json] = []
+    for i, d in item.evidence {
+      related.push({
+        "id": Json::Json(i + 1),
+        "message": { "text": Json::string(d.message) },
+        "physicalLocation": physical_location(d.source, d.line, d.column),
+      })
     }
     results.push({
       "ruleId": Json::string(item.rule_id),
@@ -178,6 +224,7 @@ pub fn AuditReport::sarif(self : AuditReport) -> Json {
       "level": Json::string(item.level),
       "message": { "text": Json::string(item.message) },
       "locations": [location],
+      "relatedLocations": Json::array(related),
       "properties": {
         "unit": Json::string(item.unit),
         "relatedUnits": Json::Json(item.related),
@@ -193,7 +240,11 @@ pub fn AuditReport::sarif(self : AuditReport) -> Json {
     "tool": { "driver": driver },
     "columnKind": "utf16CodeUnits",
     "results": Json::array(results),
-    "properties": { "units": Json::Json(self.units) },
+    "properties": {
+      "units": Json::Json(self.units),
+      "activations": Json::Json(self.activations),
+      "layers": Json::Json(self.layers),
+    },
   }
   {
     "$schema": "https://json.schemastore.org/sarif-2.1.0.json",

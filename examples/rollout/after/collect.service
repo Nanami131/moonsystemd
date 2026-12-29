@@ -1,0 +1,12 @@
+[Unit]
+Description=Collect incoming batches
+After=network.target
+
+[Service]
+User=collector
+ExecStart=/usr/local/bin/collect
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/spool/collect

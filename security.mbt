@@ -200,7 +200,7 @@ let boolean_controls : Array[(String, Int32, String)] = [
 
 ///|
 /// Score a system service using only its effective configuration. A lower
-/// number means fewer exposed controls. This model does not simulate kernel
+/// number means fewer exposed controls. The estimate omits kernel
 /// capabilities, manager defaults or the effective identity of a running PID.
 pub fn assess_security(unit : UnitFile) -> Exposure {
   let factors = []

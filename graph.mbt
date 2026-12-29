@@ -52,11 +52,20 @@ pub fn ordering_edges(units : Array[UnitFile]) -> Array[OrderingEdge] {
 }
 
 ///|
+priv struct Arc {
+  before : String
+  after : String
+  owner : String
+  at : Assignment?
+  implicit : Bool
+}
+
+///|
 /// First Kosaraju pass with explicit stack frames (node and next edge).
 /// This is also safe on long generated dependency chains on JavaScript.
 fn finishing_order(
   names : Array[String],
-  out : Map[String, Array[OrderingEdge]],
+  out : Map[String, Array[Arc]],
 ) -> Array[String] {
   let seen = Map([])
   let order = []
@@ -90,9 +99,9 @@ fn finishing_order(
 fn cycle_witness(
   start : String,
   component : Map[String, Bool],
-  out : Map[String, Array[OrderingEdge]],
-) -> (Array[String], OrderingEdge)? {
-  let parent = Map([])
+  out : Map[String, Array[Arc]],
+) -> Array[Arc]? {
+  let parent : Map[String, Arc] = Map([])
   let queue = [start]
   let mut i = 0
   while i < queue.length() {
@@ -104,17 +113,18 @@ fn cycle_witness(
         continue
       }
       if next == start {
-        let path = [start, node]
+        let path = [edge]
         let mut cursor = node
         while cursor != start {
-          cursor = parent[cursor]
-          path.push(cursor)
+          let step = parent[cursor]
+          path.push(step)
+          cursor = step.before
         }
         path.rev_in_place()
-        return Some((path, edge))
+        return Some(path)
       }
       if !parent.contains(next) {
-        parent[next] = node
+        parent[next] = edge
         queue.push(next)
       }
     }
@@ -125,11 +135,12 @@ fn cycle_witness(
 ///|
 fn check_cycles(
   by_name : Map[String, UnitFile],
+  links : Array[Activation],
   findings : Array[Finding],
 ) -> Unit {
   let names = by_name.keys().to_array()
   names.sort_by(String::lexical_compare)
-  let out : Map[String, Array[OrderingEdge]] = Map([])
+  let out : Map[String, Array[Arc]] = Map([])
   let incoming : Map[String, Array[String]] = Map([])
   for n in names {
     out[n] = []
@@ -137,8 +148,28 @@ fn check_cycles(
   }
   for edge in ordering_edges(names.map(fn(n) { by_name[n] })) {
     if by_name.contains(edge.before) && by_name.contains(edge.after) {
-      out[edge.before].push(edge)
+      out[edge.before].push({
+        before: edge.before,
+        after: edge.after,
+        owner: edge.owner,
+        at: Some(edge.assignment),
+        implicit: false,
+      })
       incoming[edge.after].push(edge.before)
+    }
+  }
+  // Do not collapse distinct requested instances into the same template.
+  for link in links {
+    if (link.resolution == "exact" || link.resolution == "alias") &&
+      link.definition is Some(name) {
+      out[link.trigger].push({
+        before: link.trigger,
+        after: name,
+        owner: link.trigger,
+        at: link.origin,
+        implicit: true,
+      })
+      incoming[name].push(link.trigger)
     }
   }
   let seen = Map([])
@@ -166,14 +197,45 @@ fn check_cycles(
       !out[first].any(fn(edge) { edge.after == first }) {
       continue
     }
-    if cycle_witness(first, component, out) is Some((path, closing)) {
+    if cycle_witness(first, component, out) is Some(arcs) {
+      let path = [first]
+      let mut implicit = false
+      let mut primary = arcs.length() - 1
+      for i, arc in arcs {
+        path.push(arc.after)
+        if arc.implicit {
+          implicit = true
+        } else {
+          primary = i
+        }
+      }
+      let closing = arcs[primary]
+      let evidence = []
+      for i, arc in arcs {
+        if i == primary {
+          continue
+        }
+        let via = if arc.implicit { "activation" } else { "explicit order" }
+        evidence.push(
+          by_name[arc.owner].location(
+            "\{arc.before} before \{arc.after} (\{via})",
+            at?=arc.at,
+          ),
+        )
+      }
+      let label = if implicit {
+        "Ordering cycle including an implicit activation dependency: "
+      } else {
+        "After=/Before= ordering cycle: "
+      }
       findings.push(
         by_name[closing.owner].finding(
           "ordering-cycle",
           "error",
-          "After=/Before= ordering cycle: " + path.join(" -> "),
-          at=closing.assignment,
+          label + path.join(" -> "),
+          at?=closing.at,
           related=path,
+          evidence~,
         ),
       )
     }
@@ -183,12 +245,12 @@ fn check_cycles(
 ///|
 fn check_conflicts(units : Array[UnitFile], findings : Array[Finding]) -> Unit {
   // Conflicts= is symmetric, Requires= is directed and does not imply After=.
-  let conflicts : Map[(String, String), Bool] = Map([])
+  let conflicts : Map[(String, String), Assignment] = Map([])
   for unit in units {
     for entry in unit.entries("Unit", "Conflicts") {
       for name in unit_words(unit.reference(entry.value)) {
-        conflicts[(unit.name, name)] = true
-        conflicts[(name, unit.name)] = true
+        conflicts[(unit.name, name)] = entry
+        conflicts[(name, unit.name)] = entry
       }
     }
   }
@@ -206,6 +268,7 @@ fn check_conflicts(units : Array[UnitFile], findings : Array[Finding]) -> Unit {
               "Requires= and Conflicts= contradict each other for \{unit.name} and \{name}",
               at=entry,
               related=[name],
+              evidence=[conflicts[key].evidence("Conflicts= declared here")],
             ),
           )
         }
@@ -225,80 +288,33 @@ fn template_name(name : String) -> String? {
 }
 
 ///|
-fn check_timer_target(
-  timer : UnitFile,
-  known : Map[String, Bool],
-  findings : Array[Finding],
-) -> Unit {
-  let entry = timer.last("Timer", "Unit")
-  let target = if entry is Some(item) {
-    timer.reference(item.value)
-  } else {
-    timer.name[:timer.name.length() - 6].to_owned() + ".service"
-  }
-  if target.has_suffix(".timer") {
-    findings.push(
-      timer.finding(
-        "invalid-timer-target",
-        "error",
-        "Timer Unit= cannot activate another timer: \{target}",
-        at?=entry,
-        related=[target],
-      ),
-    )
-  } else if !known.contains(target) &&
-    !(template_name(target) is Some(template) && known.contains(template)) {
-    findings.push(
-      timer.finding(
-        "orphan-timer",
-        "warning",
-        "Orphan timer \{timer.name}: target \{target} is missing from the supplied units",
-        at?=entry,
-        related=[target],
-      ),
-    )
-  }
+/// Check effective settings and the closed portion of the dependency graph.
+pub fn check_units(units : Array[UnitFile]) -> Array[Finding] {
+  analyze(units).0
 }
 
 ///|
-/// Check effective service and timer settings plus the closed portion of
-/// the dependency graph. Missing timer targets refer only to the input set.
-pub fn check_units(units : Array[UnitFile]) -> Array[Finding] {
+fn analyze(units : Array[UnitFile]) -> (Array[Finding], Array[Activation]) {
   let findings = []
-  let by_name = Map([])
-  let known = Map([])
+  let index = catalog(units, findings)
+  let links = []
   for unit in units {
-    if by_name.contains(unit.name) {
-      findings.push(
-        unit.finding(
-          "duplicate-unit",
-          "error",
-          "Duplicate unit name \{unit.name}",
-        ),
-      )
-    }
-    by_name[unit.name] = unit
-    known[unit.name] = true
-    for entry in unit.entries("Install", "Alias") {
-      for alternate in unit_words(unit.reference(entry.value)) {
-        known[alternate] = true
-      }
-    }
-  }
-  for unit in units {
-    // A zero-length file (including a mask) starts no process.
     if unit.blocks.is_empty() {
       continue
     }
     if unit.name.has_suffix(".service") {
       check_service(unit, findings)
     }
-    if unit.name.has_suffix(".timer") {
-      check_timer_target(unit, known, findings)
+    if unit.name.has_suffix(".path") || unit.name.has_suffix(".socket") {
+      check_sources(unit, findings)
+    }
+    if unit.activation(index) is Some(edge) {
+      links.push(edge)
+      check_activation(unit, edge, index, findings)
     }
     check_settings(unit, findings)
   }
   check_conflicts(units, findings)
-  check_cycles(by_name, findings)
-  findings
+  check_cycles(index.files, links, findings)
+  (findings, links)
 }

@@ -1,9 +1,4 @@
 ///|
-fn Input::parse(self : Input) -> @sd.UnitFile raise @sd.ParseError {
-  @sd.parse_unit(self.text, name=self.path)
-}
-
-///|
 fn parse_command(
   opts : Options,
   files : Array[Input],

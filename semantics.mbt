@@ -11,6 +11,7 @@ pub struct Finding {
   column : Int32
   message : String
   related : Array[String]
+  evidence : Array[Diagnostic]
 }
 
 ///|
@@ -21,12 +22,40 @@ fn UnitFile::finding(
   message : String,
   at? : Assignment,
   related~ : Array[String] = [],
+  evidence~ : Array[Diagnostic] = [],
 ) -> Finding {
   let (file, line, column) = match at {
     Some(entry) => (entry.source, entry.line, entry.column)
     None => (self.source, 1, 1)
   }
-  { rule_id, level, unit: self.name, file, line, column, message, related, }
+  {
+    rule_id,
+    level,
+    unit: self.name,
+    file,
+    line,
+    column,
+    message,
+    related,
+    evidence,
+  }
+}
+
+///|
+fn Assignment::evidence(self : Assignment, message : String) -> Diagnostic {
+  { source: self.source, line: self.line, column: self.column, message, }
+}
+
+///|
+fn UnitFile::location(
+  self : UnitFile,
+  message : String,
+  at? : Assignment,
+) -> Diagnostic {
+  match at {
+    Some(entry) => entry.evidence(message)
+    None => { source: self.source, line: 1, column: 1, message, }
+  }
 }
 
 ///|
@@ -238,6 +267,11 @@ fn check_service(unit : UnitFile, findings : Array[Finding]) -> Unit {
             "error",
             "Multiple ExecStart= commands for Type=\{kind}. Only Type=oneshot allows more than one. Clear ExecStart= before replacing it in a drop-in.",
             at=start,
+            evidence=if start == starts[0] {
+              []
+            } else {
+              [starts[0].evidence("First effective ExecStart= command")]
+            },
           ),
         )
         break
@@ -342,6 +376,7 @@ fn mode_valid(key : String, value : String) -> Bool {
     | "DefaultDependencies"
     | "AllowIsolate"
     | "RemainAfterExit"
+    | "MakeDirectory"
     | "Accept"
     | "Persistent"
     | "WakeSystem"
@@ -370,7 +405,41 @@ fn mode_valid(key : String, value : String) -> Bool {
 }
 
 ///|
+let before_epoch : UtcTime = {
+  year: 1969,
+  month: 12,
+  day: 31,
+  hour: 23,
+  minute: 59,
+  second: 59,
+  microsecond: 999999,
+}
+
+///|
 fn check_settings(unit : UnitFile, findings : Array[Finding]) -> Unit {
+  let added = Map([])
+  for block in unit.blocks {
+    if block.name != "Unit" {
+      continue
+    }
+    for item in block.entries {
+      if !is_dependency(block.name, item.key) {
+        continue
+      }
+      if !item.value.is_empty() {
+        added[item.key] = true
+      } else if added.contains(item.key) {
+        findings.push(
+          unit.finding(
+            "ineffective-dependency-reset",
+            "warning",
+            "Empty \{item.key}= cannot remove dependencies. Replace the full unit to remove an edge.",
+            at=item,
+          ),
+        )
+      }
+    }
+  }
   let mut triggers = 0
   for section, settings in unit.index {
     if section.has_prefix("X-") {
@@ -394,15 +463,6 @@ fn check_settings(unit : UnitFile, findings : Array[Finding]) -> Unit {
         for item in entries {
           try {
             let cal = parse_calendar(item.value)
-            let before_epoch : UtcTime = {
-              year: 1969,
-              month: 12,
-              day: 31,
-              hour: 23,
-              minute: 59,
-              second: 59,
-              microsecond: 999999,
-            }
             if cal.next(before_epoch) is None {
               findings.push(
                 unit.finding(

@@ -1,7 +1,7 @@
 ///|
 /// moonrun's Wasm-GC filesystem ABI passes strings as opaque UTF-16 handles.
 #external
-type Host
+priv type Host
 
 ///|
 fn begin_string() -> Host = "__moonbit_fs_unstable" "begin_create_string"
@@ -113,15 +113,21 @@ fn read_item(input : Host) -> Host = "__moonbit_fs_unstable" "string_array_read_
 fn finish_list(input : Host) -> Unit = "__moonbit_fs_unstable" "finish_read_string_array"
 
 ///|
-fn gc_list(path : Host) -> Host = "__moonbit_fs_unstable" "read_dir"
+fn gc_list(path : Host) -> Int32 = "__moonbit_fs_unstable" "read_dir_new"
 
 ///|
-fn listing(path : String) -> Array[String]? {
+fn gc_files() -> Host = "__moonbit_fs_unstable" "get_dir_files"
+
+///|
+fn listing(path : String) -> Array[String]? raise @sd.ParseError {
   let folder = host_path(path)
   if !gc_exists(folder) || !gc_is_dir(folder) {
     return None
   }
-  let list = begin_list(gc_list(folder))
+  if gc_list(folder) != 0 {
+    usage_error("cannot read file '\{path}'")
+  }
+  let list = begin_list(gc_files())
   let files = []
   while true {
     let item = from_host(read_item(list))

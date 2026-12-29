@@ -6,13 +6,21 @@ import {
 }
 
 // Values
+pub fn activations(Array[UnitFile]) -> Array[Activation]
+
 pub fn assess_security(UnitFile) -> Exposure
 
 pub fn audit(Array[UnitFile], diagnostics? : Array[Diagnostic]) -> AuditReport
 
 pub fn check_units(Array[UnitFile]) -> Array[Finding]
 
+pub fn compare_filenames(String, String) -> Int32
+
+pub fn diff(Array[UnitFile], Array[UnitFile]) -> AuditDiff raise ParseError
+
 pub fn expand_specifiers(String, String, instance? : String) -> String raise ParseError
+
+pub fn forecast(Array[UnitFile], String, iterations? : Int32) -> TimerForecast raise ParseError
 
 pub fn merge_dropins(UnitFile, Array[UnitFile]) -> UnitFile raise ParseError
 
@@ -26,6 +34,8 @@ pub fn parse_unit(String, name? : String, source? : String) -> UnitFile raise Pa
 
 pub fn parse_utc(String) -> UtcTime raise ParseError
 
+pub fn resolve_units(Array[UnitSource], layered? : Bool) -> UnitSet
+
 // Errors
 pub(all) suberror ParseError {
   Invalid(Diagnostic)
@@ -34,6 +44,16 @@ pub fn ParseError::diagnostic(Self) -> Diagnostic
 pub impl Show for ParseError
 
 // Types and methods
+#derive(Eq, @json.ToJson)
+pub struct Activation {
+  trigger : String
+  target : String
+  definition : String?
+  resolution : String
+  via : String
+  origin : Assignment?
+}
+
 #derive(Eq, @json.ToJson)
 pub struct Assignment {
   section : String
@@ -44,9 +64,20 @@ pub struct Assignment {
   column : Int32
 }
 
+pub struct AuditDiff {
+  changes : Array[UnitChange]
+  introduced : Array[Finding]
+  resolved : Array[Finding]
+}
+pub fn AuditDiff::has_regression(Self) -> Bool
+pub fn AuditDiff::render(Self) -> String
+pub impl @json.ToJson for AuditDiff
+
 #derive(@json.ToJson)
 pub struct AuditReport {
   units : Array[UnitReport]
+  layers : Array[UnitLayers]
+  activations : Array[Activation]
   findings : Array[Finding]
   exposure_score : Double?
   errors : Int32
@@ -83,6 +114,13 @@ pub struct ExposureFactor {
   reason : String
 }
 
+#derive(Eq, @json.ToJson)
+pub struct FactorChange {
+  setting : String
+  before : Int32
+  after : Int32
+}
+
 #derive(@json.ToJson)
 pub struct Finding {
   rule_id : String
@@ -93,6 +131,7 @@ pub struct Finding {
   column : Int32
   message : String
   related : Array[String]
+  evidence : Array[Diagnostic]
 }
 
 #derive(@json.ToJson)
@@ -101,6 +140,16 @@ pub struct OrderingEdge {
   after : String
   owner : String
   assignment : Assignment
+}
+
+#derive(@json.ToJson)
+pub struct SettingChange {
+  section : String
+  key : String
+  before : Array[Assignment]?
+  after : Array[Assignment]?
+  before_reset : Assignment?
+  after_reset : Assignment?
 }
 
 #derive(Eq)
@@ -112,6 +161,34 @@ pub fn TimeSpan::microseconds(Self) -> UInt64?
 pub fn TimeSpan::normalized(Self) -> String
 pub impl Show for TimeSpan
 pub impl @json.ToJson for TimeSpan
+
+#derive(Eq, @json.ToJson)
+pub struct TimerEvent {
+  utc : UtcTime
+  timer : String
+  target : String
+  source : String
+  line : Int32
+  column : Int32
+  matches : Int32
+}
+
+#derive(Eq, @json.ToJson)
+pub struct TimerForecast {
+  events : Array[TimerEvent]
+  non_calendar : Array[String]
+}
+pub fn TimerForecast::render(Self) -> String
+
+#derive(@json.ToJson)
+pub struct UnitChange {
+  name : String
+  kind : String
+  settings : Array[SettingChange]
+  before_score : Double?
+  after_score : Double?
+  factors : Array[FactorChange]
+}
 
 pub struct UnitFile {
   name : String
@@ -131,6 +208,15 @@ pub fn UnitFile::values(Self, String, String) -> Array[String]
 pub fn UnitFile::with_dropin(Self, String, source? : String) -> Self raise ParseError
 pub impl @json.ToJson for UnitFile
 
+#derive(Eq, @json.ToJson)
+pub struct UnitLayers {
+  name : String
+  base : String
+  dropins : Array[String]
+  shadowed : Array[String]
+  masked : Bool
+}
+
 #derive(@json.ToJson)
 pub struct UnitReport {
   name : String
@@ -138,6 +224,20 @@ pub struct UnitReport {
   exposure_score : Double?
   factors : Array[ExposureFactor]
 }
+
+pub struct UnitSet {
+  units : Array[UnitFile]
+  diagnostics : Array[Diagnostic]
+  layers : Array[UnitLayers]
+}
+pub fn UnitSet::audit(Self) -> AuditReport
+
+#derive(Eq)
+pub(all) struct UnitSource {
+  path : String
+  text : String
+}
+pub fn UnitSource::parse(Self) -> UnitFile raise ParseError
 
 #derive(Compare, Eq)
 pub struct UtcTime {

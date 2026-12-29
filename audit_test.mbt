@@ -315,3 +315,78 @@ test "SARIF preserves Windows drive letters and encodes reserved characters" {
   let output = @moonsystemd.audit([file]).sarif().stringify()
   assert_true(output.contains("file:///C:/my%20units/test%231.service"))
 }
+
+///|
+test "cross-file execution errors carry both command locations into SARIF" {
+  let base = @moonsystemd.parse_unit(
+    "[Service]\n  ExecStart=/x",
+    name="old path/app.service",
+  )
+  let bad = base.with_dropin("[Service]\nExecStart=/y", source="new/20.conf")
+  let report = @moonsystemd.audit([bad])
+  let error = report.findings.filter(fn(f) {
+      f.rule_id == "multiple-exec-start"
+    })[0]
+  assert_eq(error.file, "new/20.conf")
+  assert_eq(error.evidence[0].source, "old path/app.service")
+  assert_eq(error.evidence[0].line, 2)
+  assert_eq(error.evidence[0].column, 3)
+  let sarif = report.sarif().stringify()
+  assert_true(sarif.contains("\"relatedLocations\":[{\"id\":1"))
+  assert_true(sarif.contains("old%20path/app.service"))
+  assert_true(sarif.contains("First effective ExecStart="))
+}
+
+///|
+test "the other side of a conflict references the winning drop-in" {
+  let a = target_unit("a", "Requires=b.target")
+  let b = target_unit("b", "").with_dropin(
+    "[Unit]\nConflicts=a.target",
+    source="drop/90.conf",
+  )
+  let f = issues([a, b], "requires-conflicts")[0]
+  assert_eq(f.file, "a.target")
+  assert_eq(f.evidence[0].source, "drop/90.conf")
+}
+
+///|
+test "ordering evidence follows the actual witness, excluding the primary edge" {
+  let a = target_unit("a", "After=c.target")
+  let b = target_unit("b", "After=a.target")
+  let c = target_unit("c", "After=b.target")
+  let f = issues([a, b, c], "ordering-cycle")[0]
+  assert_eq(f.evidence.length(), 2)
+  assert_eq(f.evidence[0].source, "b.target")
+  assert_eq(f.evidence[1].source, "c.target")
+  assert_eq(f.evidence[1].line, 2)
+  assert_true(f.evidence[0].message.contains("a.target before b.target"))
+}
+
+///|
+test "a repeated trigger points back to the firing condition, not the service" {
+  let timer = triggered("tick.timer", "[Timer]\nOnBootSec=2s").with_dropin(
+    "[Timer]\nOnCalendar=hourly",
+    source="time.conf",
+  )
+  let worker = triggered(
+    "tick.service", "[Service]\nExecStart=/x\nRemainAfterExit=yes",
+  )
+  let f = issues([timer, worker], "persistent-timer-service")[0]
+  assert_eq(f.file, "tick.service")
+  assert_eq(f.evidence[0].source, "time.conf")
+  assert_eq(f.evidence[0].line, 2)
+  let bad = timer.with_dropin(
+    "[Timer]\nOnUnitInactiveSec=\nOnUnitActiveSec=bad",
+  )
+  assert_true(issues([bad, worker], "persistent-timer-service").is_empty())
+}
+
+///|
+test "SARIF preserves literal backslashes in escaped Unix unit names" {
+  let file = @moonsystemd.parse_unit(
+    "[Service]\nExecStart=/x",
+    name="/units/a\\x2db.service",
+  )
+  let sarif = @moonsystemd.audit([file]).sarif().stringify()
+  assert_true(sarif.contains("file:///units/a%5Cx2db.service"))
+}

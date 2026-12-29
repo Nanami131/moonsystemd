@@ -1,0 +1,4 @@
+[Timer]
+OnBootSec=5min
+OnCalendar=hourly
+Unit=warm@cache.service

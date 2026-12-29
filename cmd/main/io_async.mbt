@@ -18,3 +18,17 @@ async fn listing(path : String) -> Array[String]? {
     _ => usage_error("cannot read file '\{path}'")
   }
 }
+
+///|
+async fn read_files(queue : Array[Job]) -> Array[Input] {
+  let files = []
+  while queue.pop() is Some(job) {
+    let path = job.path()
+    if !(job is Read(_)) && listing(path) is Some(names) {
+      queue_files(queue, job, names)
+    } else {
+      files.push(Input::{ path, text: read_text(path), })
+    }
+  }
+  files
+}
