@@ -323,24 +323,15 @@ fn check_sources(unit : UnitFile, findings : Array[Finding]) -> Unit {
             ),
           )
         }
-        let path = unit.reference(entry.value)
-        if socket &&
-          (
-            key == "ListenStream" ||
-            key == "ListenDatagram" ||
-            key == "ListenSequentialPacket"
-          ) {
-          check_address(unit, entry, path, findings)
-        }
-        if (
-            !socket ||
-            key == "ListenFIFO" ||
-            key == "ListenSpecial" ||
-            key == "ListenUSBFunction" ||
-            key == "ListenMessageQueue"
-          ) &&
-          !path.has_prefix("/") &&
-          !path.has_prefix("%") {
+        if !socket ||
+          key == "ListenFIFO" ||
+          key == "ListenSpecial" ||
+          key == "ListenUSBFunction" ||
+          key == "ListenMessageQueue" {
+          let path = unit.reference(entry.value)
+          if path.has_prefix("/") || path.has_prefix("%") {
+            continue
+          }
           findings.push(
             unit.finding(
               "relative-activation-path",

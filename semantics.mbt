@@ -359,7 +359,9 @@ fn duration_key(key : String) -> Bool {
 ///|
 fn mode_valid(key : String, value : String) -> Bool {
   match key {
-    "PrivateTmp"
+    "BindIPv6Only" => bind_mode(value) is Some(_)
+    "ReusePort"
+    | "PrivateTmp"
     | "ProtectSystem"
     | "ProtectHome"
     | "PrivateDevices"

@@ -36,6 +36,8 @@ pub fn parse_utc(String) -> UtcTime raise ParseError
 
 pub fn resolve_units(Array[UnitSource], layered? : Bool) -> UnitSet
 
+pub fn socket_conflicts(Array[UnitFile]) -> Array[Finding]
+
 // Errors
 pub(all) suberror ParseError {
   Invalid(Diagnostic)

@@ -314,6 +314,7 @@ fn analyze(units : Array[UnitFile]) -> (Array[Finding], Array[Activation]) {
     }
     check_settings(unit, findings)
   }
+  findings.append(inspect_listeners(units, findings))
   check_conflicts(units, findings)
   check_cycles(index.files, links, findings)
   (findings, links)

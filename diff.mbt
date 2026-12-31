@@ -60,6 +60,11 @@ pub impl @json.ToJson for AuditDiff with fn to_json(self) {
 
 ///|
 fn Finding::identity(self : Finding) -> String {
+  // Moving either listener into a drop-in may swap the primary and
+  // related locations. The message identifies both units and endpoints.
+  if self.rule_id == "socket-listen-conflict" {
+    return Json::Json([self.rule_id, self.level, self.message]).stringify()
+  }
   Json::Json([self.unit, self.rule_id, self.level, self.message] + self.related).stringify()
 }
 
