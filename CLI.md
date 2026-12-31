@@ -92,3 +92,27 @@ $ moonx nanami131/moonsystemd/cmd/main timers --from 2027-01-04T08:59:59Z --iter
 2027-01-04T10:00:00Z  cache.timer -> warm@cache.service  examples/schedule/cache.timer:3
 cache.timer  non-calendar triggers omitted
 ```
+
+## 两个入口能否同时监听
+
+两个服务都能找到，冲突发生在激活服务之前。比较目录时可以直接定位把回环地址换成双栈通配的那一行。
+
+```mooncram nanami131/moonsystemd
+$ moonx nanami131/moonsystemd/cmd/main audit --fail-on warning examples/bind/before
+console.service  exposure_score=6/10
+shell@.service  exposure_score=6/10
+console.socket -> console.service [exact]
+shell.socket -> shell@.service [exact]
+4 units, 0 errors, 0 warnings
+
+$ moonx nanami131/moonsystemd/cmd/main diff --fail-on regression examples/bind/before examples/bind/after
+modified shell.socket
+  [Socket] BindIPv6Only: <absent> -> "both" @ examples/bind/after/shell.socket.d/60-public.conf:4
+  [Socket] ListenStream: "[::1]:2222" @ examples/bind/before/shell.socket:2 -> "[::]:2222" @ examples/bind/after/shell.socket.d/60-public.conf:3
++ examples/bind/after/shell.socket.d/60-public.conf:3:1: error [socket-listen-conflict] console.socket ListenStream=127.0.0.1:2222 overlaps shell.socket ListenStream=[::]:2222. The IPv6 listener also binds IPv4. Separate the addresses or change BindIPv6Only=.
+1 units changed, 1 new findings, 0 resolved
+[1]
+
+$ moonx nanami131/moonsystemd/cmd/main diff --format json --fail-on regression examples/bind/after examples/bind/before
+{"changes":*,"introduced":*,"resolved":*"rule_id":"socket-listen-conflict",*,"regression":false} (glob)
+```

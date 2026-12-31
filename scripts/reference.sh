@@ -81,12 +81,19 @@ check_unit socket '[Socket]\nListenDatagram=53\nAccept=yes' incompatible-accept 
 check_unit socket '[Socket]\nListenStream=80\nAccept=yes\nMaxConnections=0' zero-max-connections 'too small'
 check_unit socket '[Socket]\nListenFIFO=relative' relative-activation-path 'not absolute'
 check_unit socket '[Socket]\nListenSequentialPacket=8080' invalid-sequential-packet 'Address family not supported'
-for port in 1 010 0x50 65535 127.0.0.1:8080; do
+for port in 1 010 0x50 65535 127.0.0.1:8080 '[::]:443' '[::1]:443' \
+            '[::ffff:127.0.0.1]:80' '[0:0::]:0x50'; do
   check_unit socket "[Socket]\nListenStream=$port"
 done
 for port in 0 -1 65536 127.0.0.1:0; do
   check_unit socket "[Socket]\nListenStream=$port" invalid-listen-port 'parse address'
 done
+for host in '[:::]' '[1:2::3::4]' '[::12345]' '::1' '999.0.0.1'; do
+  check_unit socket "[Socket]\nListenStream=$host:80" invalid-listen-address 'parse address'
+done
+check_unit socket '[Socket]\nListenSequentialPacket=@demo\nAccept=yes'
+check_unit socket '[Socket]\nListenStream=[::]:443\nBindIPv6Only=ipv6-only'
+check_unit socket '[Socket]\nListenStream=443\nBindIPv6Only=both\nReusePort=yes'
 check_unit path '[Path]\nDirectoryNotEmpty=/var/spool/demo'
 check_unit path '[Path]\nPathChanged=relative' relative-activation-path 'not absolute'
 check_unit path '[Path]\nPathExists=/a\nDirectoryNotEmpty=' missing-path-watch 'lacks path setting'

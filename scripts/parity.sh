@@ -44,6 +44,11 @@ compare 0 default audit examples/incident
 compare 1 blocked audit --fail-on error "$b"
 compare 1 audit-json audit --format json --fail-on warning "$b"
 compare 1 audit-sarif audit --fail-on error --format=sarif "$b"
+compare 0 bind-clean audit --fail-on warning examples/bind/before
+compare 1 bind-json audit --format json --fail-on error examples/bind/after
+compare 1 bind-sarif audit --format sarif --fail-on error examples/bind/after
+compare 1 bind-diff diff --format json --fail-on regression examples/bind/{before,after}
+compare 0 bind-revert diff --fail-on regression examples/bind/{after,before}
 compare 0 layers audit --layered --format json examples/roots/{etc,run,lib}
 compare 1 delta diff --format json --fail-on regression "$a" "$b"
 compare 0 reverse diff --fail-on regression "$b" "$a"
@@ -90,7 +95,7 @@ const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const path = name => process.argv[2] + "/" + name + ".native";
 const read = name => JSON.parse(fs.readFileSync(path(name), "utf8"));
-for (const prefix of ["audit", "host"]) {
+for (const prefix of ["audit", "bind", "host"]) {
   if (!fs.existsSync(path(prefix + "-json"))) continue;
   const report = read(prefix + "-json");
   const sarif = read(prefix + "-sarif");
@@ -124,6 +129,14 @@ for (const prefix of ["audit", "host"]) {
   console.log(prefix, report.units.length, "units,", report.activations.length,
     "activations,", report.errors, "errors,", report.warnings, "warnings");
 }
+const collision = read("bind-json").findings[0];
+assert.equal(collision.rule_id, "socket-listen-conflict");
+assert.equal(collision.file, "examples/bind/after/shell.socket.d/60-public.conf");
+assert.equal(collision.line, 3);
+assert.deepEqual(collision.evidence.map(d => [d.source, d.line]), [
+  ["examples/bind/after/console.socket", 2], [collision.file, 4],
+]);
+assert.deepEqual(read("bind-diff").introduced, [collision]);
 const delta = read("delta");
 assert.equal(delta.regression, true);
 assert.equal(delta.changes[0].after_score, 6.7);
