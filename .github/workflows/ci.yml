@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MOON_VERSION: '1.0.0-rc3+59b6157b9'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.23.1'
+          package-manager-cache: false
+
+      - name: Install MoonBit and core
+        run: |
+          export MOON_HOME="$HOME/.moon"
+          curl --fail --location --silent --show-error --retry 3 \
+            https://cli.moonbitlang.com/install/unix.sh -o "$RUNNER_TEMP/moon-install.sh"
+          bash "$RUNNER_TEMP/moon-install.sh" "$MOON_VERSION"
+          echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Verify tools and public interfaces
+        run: |
+          node --version
+          cc --version
+          moon version --all
+          [[ $(moonc -v) == "v$MOON_VERSION "* ]]
+          [[ $(moon version) == "moon 0.1.20261218 "* ]]
+          moon fmt --check
+          moon info --target all
+          git diff --exit-code -- pkg.generated.mbti cmd/main/pkg.generated.mbti
+
+      # Keep all four binaries together for the byte-for-byte CLI comparisons.
+      - name: Debug on wasm, wasm-gc, js and native
+        run: |
+          moon check --target all --deny-warn
+          moon test --target all --deny-warn
+          moon build --target all --deny-warn
+          moon testcli test CLI.md
+          moon testcli test --target native CLI.md
+          bash scripts/parity.sh debug
+
+      - name: Release on wasm, wasm-gc, js and native
+        run: |
+          moon check --target all --release --deny-warn
+          moon test --target all --release --deny-warn
+          moon build --target all --release --deny-warn
+          bash scripts/parity.sh release
+
+      - name: Library coverage
+        run: |
+          moon coverage analyze -p nanami131/moonsystemd -- -f summary 2>&1 | tee "$RUNNER_TEMP/coverage.log"
+          awk -F '[ /]+' '/^Total:/ { ok = $3 > 0 && $2 * 1000 >= $3 * 949 } END { exit !ok }' "$RUNNER_TEMP/coverage.log"
+        shell: bash
+
+      - name: Generate docs and verify the package contents
+        run: |
+          moon doc --frozen
+          moon package --frozen --list
+          bash scripts/package-check.sh

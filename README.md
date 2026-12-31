@@ -1,5 +1,7 @@
 # moonsystemd
 
+[![CI](https://github.com/Nanami131/moonsystemd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Nanami131/moonsystemd/actions/workflows/ci.yml)
+
 一个离线检查 systemd 配置的 MoonBit 库和命令行工具。把两个目录交给它，看哪些设置真正发生了变化、哪个覆盖文件引入了启动环、哪些服务放宽了权限。也可以只算一条 `OnCalendar=` 接下来何时触发。
 
 只读传入的文件。分析不连接 PID 1，不执行 unit 中的命令，也不依赖系统安装 systemd。根包只用 MoonBit 标准库。

@@ -18,8 +18,10 @@ moon build --target all --deny-warn
 moon testcli test CLI.md
 moon testcli test --target native CLI.md
 bash scripts/parity.sh debug "$@"
+moon check --target all --release --deny-warn
 moon test --target all --release --deny-warn
 moon build --target all --release --deny-warn
 bash scripts/parity.sh release "$@"
 moon doc --frozen
 moon package --frozen --list
+bash scripts/package-check.sh
