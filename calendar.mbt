@@ -270,6 +270,7 @@ pub fn Calendar::normalized(self : Calendar) -> String {
 }
 
 ///|
+/// Write the normalized calendar expression for display.
 pub impl Show for Calendar with fn output(self, logger) {
   logger.write_string(self.normalized())
 }

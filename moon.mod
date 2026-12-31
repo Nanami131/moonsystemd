@@ -4,10 +4,10 @@ version = "0.1.0"
 
 repository = "https://github.com/Nanami131/moonsystemd"
 
-keywords = [ "systemd", "lint", "calendar", "sarif" ]
+keywords = [ "systemd", "lint", "socket", "calendar", "sarif" ]
 
 readme = "README.md"
 
 license = "MIT"
 
-description = "Offline systemd unit linting, activation graphs, configuration diffs and UTC scheduling"
+description = "Offline systemd unit checks, socket conflicts, activation graphs, drop-in diffs and UTC scheduling"

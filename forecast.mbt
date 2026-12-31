@@ -122,6 +122,8 @@ pub fn forecast(
 }
 
 ///|
+/// List nominal expiries in UTC with their source lines, followed by timers
+/// whose non-calendar triggers could not be placed on the timeline.
 pub fn TimerForecast::render(self : TimerForecast) -> String {
   let lines = []
   for event in self.events {

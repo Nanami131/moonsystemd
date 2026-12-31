@@ -10,6 +10,7 @@ pub(all) struct Diagnostic {
 }
 
 ///|
+/// Write source, one-based line, column and message on one line.
 pub impl Show for Diagnostic with fn output(self, logger) {
   logger.write_string(
     "\{self.source}:\{self.line}:\{self.column}: \{self.message}",
@@ -23,12 +24,15 @@ pub(all) suberror ParseError {
 }
 
 ///|
+/// Return the structured failure, including its original source position.
+/// Use this in a catch clause to collect errors without parsing display text.
 pub fn ParseError::diagnostic(self : ParseError) -> Diagnostic {
   let Invalid(d) = self
   d
 }
 
 ///|
+/// Render the underlying diagnostic with its source location.
 pub impl Show for ParseError with fn output(self, logger) {
   logger.write_object(self.diagnostic())
 }

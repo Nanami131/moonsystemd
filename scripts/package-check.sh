@@ -5,6 +5,20 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 version=$(awk -F '"' '/^version =/ {print $2}' moon.mod)
 archive="_build/publish/nanami131-moonsystemd-$version.zip"
+node <<'JS'
+const assert = require("node:assert/strict");
+const api = require("./_build/doc/nanami131/moonsystemd/package_data.json");
+const types = [...api.types, ...api.errors];
+const entries = [...types, ...api.values];
+for (const type of types) {
+  entries.push(...type.methods);
+  for (const impl of type.impls) entries.push(...impl.methods);
+}
+for (const item of entries) {
+  assert.ok(item.docstring.trim(), `Missing docs for ${item.name} in ${item.loc.file}`);
+}
+console.log(`${entries.length} documented public items`);
+JS
 dir=$(mktemp -d _build/package.XXXXXXXX)
 trap 'rm -rf "$dir"' EXIT
 git ls-files | grep -v '^\.' | sort > "$dir/expected"

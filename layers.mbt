@@ -8,6 +8,8 @@ pub(all) struct UnitSource {
 }
 
 ///|
+/// Parse one in-memory file. Its basename identifies the unit and its
+/// full path appears in diagnostics. Use `resolve_units` to apply overlays.
 pub fn UnitSource::parse(self : UnitSource) -> UnitFile raise ParseError {
   parse_unit(self.text, name=self.path)
 }
@@ -34,6 +36,8 @@ pub struct UnitSet {
 }
 
 ///|
+/// Check all successfully resolved units together and include parse
+/// failures and layer choices. Inspect `errors` before accepting a batch.
 pub fn UnitSet::audit(self : UnitSet) -> AuditReport {
   let report = audit(self.units, diagnostics=self.diagnostics)
   { ..report, layers: self.layers.copy(), }

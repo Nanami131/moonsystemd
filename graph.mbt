@@ -289,6 +289,8 @@ fn template_name(name : String) -> String? {
 
 ///|
 /// Check effective settings and the closed portion of the dependency graph.
+/// Includes socket overlaps and activation errors. For exposure warnings,
+/// stable sorting and batch syntax diagnostics, use `audit`.
 pub fn check_units(units : Array[UnitFile]) -> Array[Finding] {
   analyze(units).0
 }

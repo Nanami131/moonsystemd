@@ -130,3 +130,98 @@ test "guide: coalesce two calendar rules" {
   assert_eq(plan.events[1].utc.iso8601(), "2027-01-01T01:00:00Z")
 }
 ```
+
+## 只做监听预检
+
+服务定义可能在另一个仓库。只拿到 socket 文件时，`socket_conflicts` 可以单独运行，省去对服务是否齐全的判断。下面两行监听分别写在主文件和覆盖文件里，导致它们重叠的双栈策略也有自己的位置。
+
+```mbt check
+///|
+test "guide: trace both ends of a dual-stack collision" {
+  let set = @moonsystemd.resolve_units([
+    { path: "console.socket", text: "[Socket]\nListenStream=127.0.0.1:2222", },
+    { path: "shell.socket", text: "[Socket]\nListenStream=[::1]:2222", },
+    {
+      path: "shell.socket.d/60-public.conf",
+      text: "[Socket]\nListenStream=\nListenStream=[::]:2222\nBindIPv6Only=both",
+    },
+  ])
+  assert_true(set.diagnostics.is_empty())
+  let hits = @moonsystemd.socket_conflicts(set.units)
+  assert_eq(hits.length(), 1)
+  let f = hits[0]
+  assert_eq(f.level, "error")
+  assert_eq(f.file, "shell.socket.d/60-public.conf")
+  assert_eq(f.line, 3)
+  assert_eq(f.evidence[0].source, "console.socket")
+  assert_eq(f.evidence[1].line, 4)
+}
+```
+
+## 区分主机默认值和明确配置
+
+裸端口覆盖 IPv6 通配地址。能否同时接收 IPv4 还取决于管理器和内核。离线分析不会拿开发机的默认值代替部署机。通过覆盖明确策略，可以在内存里复验修复。
+
+```mbt check
+///|
+test "guide: compare an unknown host default with explicit separation" {
+  let local_only = @moonsystemd.parse_unit(
+    "[Socket]\nListenStream=127.0.0.1:9000",
+    name="metrics.socket",
+  )
+  let public_port = @moonsystemd.parse_unit(
+    "[Socket]\nListenStream=9000",
+    name="api.socket",
+  )
+  let before = [local_only, public_port]
+  let split = public_port.with_dropin("[Socket]\nBindIPv6Only=ipv6-only")
+  let after = [local_only, split]
+  assert_eq(@moonsystemd.socket_conflicts(before)[0].level, "warning")
+  assert_true(@moonsystemd.socket_conflicts(after).is_empty())
+  let delta = @moonsystemd.diff(before, after)
+  assert_false(delta.has_regression())
+  assert_eq(delta.resolved[0].rule_id, "socket-listen-conflict")
+}
+```
+
+## 遇到坏文件时保留其余诊断
+
+编辑器和批量检查器通常需要一次显示多处问题。解析某个覆盖失败时，整份受影响的单元会被排除。调用 `set.audit()` 可同时拿到解析错误和其他单元的语义检查结果。若要对比两个快照，先确保两侧的 `diagnostics` 都为空。
+
+```mbt check
+///|
+test "guide: keep the syntax failure in a partial audit" {
+  let set = @moonsystemd.resolve_units([
+    { path: "job.service", text: "[Service]\nExecStart=/bin/job", },
+    { path: "job.service.d/bad.conf", text: "[Service", },
+    { path: "job.timer", text: "[Timer]\nOnCalendar=hourly", },
+  ])
+  assert_eq(set.diagnostics[0].source, "job.service.d/bad.conf")
+  assert_eq(set.units.length(), 1)
+  let report = set.audit()
+  assert_eq(report.errors, 1)
+  assert_eq(report.warnings, 1)
+  assert_eq(report.activations[0].resolution, "missing")
+  assert_true(report.sarif().stringify().contains("unit-syntax"))
+}
+```
+
+## 用原文件的行列显示错误
+
+单文件解析失败时捕获 `ParseError`，从 `diagnostic()` 直接取字段。续行按逻辑行起点定位，列从 1 开始，以 UTF-16 代码单元计数。
+
+```mbt check
+///|
+test "guide: show a parse error without splitting its display string" {
+  let issue = try {
+    ignore(@moonsystemd.parse_unit("[Unit]\n  Broken", name="job.service"))
+    None
+  } catch {
+    e => Some(e.diagnostic())
+  }
+  let d = issue.unwrap()
+  assert_eq(d.source, "job.service")
+  assert_eq(d.line, 2)
+  assert_eq(d.column, 3)
+}
+```

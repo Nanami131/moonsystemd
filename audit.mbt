@@ -26,6 +26,18 @@ pub struct AuditReport {
 ///|
 /// Audit the supplied effective units as one closed input set. Optional
 /// diagnostics let batch callers report syntax failures beside valid files.
+///
+/// ```mbt check
+/// test {
+///   let timer = @moonsystemd.parse_unit(
+///     "[Timer]\nOnCalendar=daily",
+///     name="sync.timer",
+///   )
+///   let report = @moonsystemd.audit([timer])
+///   assert_eq(report.activations[0].target, "sync.service")
+///   assert_eq(report.findings[0].rule_id, "orphan-timer")
+/// }
+/// ```
 pub fn audit(
   units : Array[UnitFile],
   diagnostics~ : Array[Diagnostic] = [],
@@ -115,6 +127,8 @@ pub fn audit(
 }
 
 ///|
+/// Format service scores, overlay decisions, activation edges and findings
+/// as a terminal report. Use `sarif()` to retain all related locations.
 pub fn AuditReport::render(self : AuditReport) -> String {
   let lines = []
   for entry in self.units {

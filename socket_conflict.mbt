@@ -268,6 +268,18 @@ fn inspect_listeners(
 /// yields one finding with a peer location in `evidence`. UDP sharing and
 /// host-dependent dual stack are warnings. Use `audit` for invalid addresses
 /// and missing services as well. No interfaces or sysctls are read.
+///
+/// ```mbt check
+/// test {
+///   let set = @moonsystemd.resolve_units([
+///     { path: "a.socket", text: "[Socket]\nListenStream=0.0.0.0:8000", },
+///     { path: "b.socket", text: "[Socket]\nListenStream=127.0.0.1:8000", },
+///   ])
+///   let hit = @moonsystemd.socket_conflicts(set.units)[0]
+///   assert_eq(hit.level, "error")
+///   assert_eq(hit.evidence[0].source, "a.socket")
+/// }
+/// ```
 pub fn socket_conflicts(units : Array[UnitFile]) -> Array[Finding] {
   inspect_listeners(units, [])
 }

@@ -9,6 +9,9 @@ pub struct ExposureFactor {
 }
 
 ///|
+/// Static exposure on a 0–10 scale, with lower scores indicating fewer
+/// unmet controls. Sum the factors in tenths before applying the cap.
+/// Two equal scores can still have different contributing settings.
 #derive(@json.ToJson)
 pub struct Exposure {
   exposure_score : Double

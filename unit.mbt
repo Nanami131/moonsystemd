@@ -264,6 +264,9 @@ pub fn UnitFile::has(self : UnitFile, section : String, key : String) -> Bool {
 }
 
 ///|
+/// Copy the surviving values of one directive in application order.
+/// An empty array covers both missing and cleared settings. Call `has` to
+/// distinguish them or `origin` to locate a reset.
 pub fn UnitFile::values(
   self : UnitFile,
   section : String,
@@ -288,6 +291,8 @@ pub fn UnitFile::get(
 }
 
 ///|
+/// Copy the effective settings, keyed by section and directive. Scalars
+/// also use arrays. Explicitly cleared directives have empty arrays.
 pub fn UnitFile::sections(
   self : UnitFile,
 ) -> Map[String, Map[String, Array[String]]] {
@@ -320,6 +325,9 @@ pub fn merge_dropins(
 }
 
 ///|
+/// Apply one in-memory overlay and return a new unit. Pass the path as
+/// `source` to keep diagnostics and resets traceable. A syntax error
+/// leaves the original unit unchanged.
 pub fn UnitFile::with_dropin(
   self : UnitFile,
   text : String,
@@ -340,6 +348,8 @@ pub fn UnitFile::instantiate(
 }
 
 ///|
+/// Encode the unit name and effective sections. Lists stay arrays.
+/// A cleared scalar becomes an empty string. Use `entries` for locations.
 pub impl @json.ToJson for UnitFile with fn to_json(self) {
   let sections = Map([])
   for name, section in self.index {

@@ -21,6 +21,9 @@ pub struct FactorChange {
 }
 
 ///|
+/// One added, removed or modified unit, matched by name. Scores are present
+/// only on sides with a scorable service. Factors compare shared services
+/// even when both totals have reached the cap.
 #derive(@json.ToJson)
 pub struct UnitChange {
   name : String
@@ -49,6 +52,7 @@ pub fn AuditDiff::has_regression(self : AuditDiff) -> Bool {
 }
 
 ///|
+/// Include the computed regression flag next to both finding lists.
 pub impl @json.ToJson for AuditDiff with fn to_json(self) {
   {
     "changes": Json::Json(self.changes),
@@ -229,6 +233,16 @@ fn compare_factors(
 /// Compare effective settings by basename, section and directive. List order
 /// and explicit resets matter. Comments and assignment locations do not.
 /// Duplicate basenames on either side are rejected rather than overwritten.
+///
+/// ```mbt check
+/// test {
+///   let base = @moonsystemd.parse_unit("[Service]\nExecStart=/old")
+///   let next = base.with_dropin("[Service]\nExecStart=/new", source="90.conf")
+///   let delta = @moonsystemd.diff([base], [next])
+///   assert_eq(delta.introduced[0].rule_id, "multiple-exec-start")
+///   assert_true(delta.has_regression())
+/// }
+/// ```
 pub fn diff(
   before : Array[UnitFile],
   after : Array[UnitFile],
@@ -293,6 +307,8 @@ fn show_assignments(rows : Array[Assignment]?, reset : Assignment?) -> String {
 }
 
 ///|
+/// Format effective changes, reset sites and risk deltas for a terminal.
+/// A plus marks an introduced finding and a minus marks a resolved one.
 pub fn AuditDiff::render(self : AuditDiff) -> String {
   let lines = []
   for unit in self.changes {

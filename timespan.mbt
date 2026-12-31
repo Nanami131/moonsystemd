@@ -7,6 +7,8 @@ pub(all) enum TimeSpan {
 }
 
 ///|
+/// Return the exact finite count, including zero, or None for infinity.
+/// Use this accessor to avoid a floating-point conversion in JSON readers.
 pub fn TimeSpan::microseconds(self : TimeSpan) -> UInt64? {
   match self {
     Finite(n) => Some(n)
@@ -47,6 +49,14 @@ fn[T] span_error(offset : Int32, message : String) -> T raise ParseError {
 ///|
 /// Parse a systemd 245 duration. Bare terms are seconds. No floating point
 /// arithmetic is involved, including for digits smaller than a microsecond.
+///
+/// ```mbt check
+/// test {
+///   let delay = @moonsystemd.parse_timespan("1min 250ms")
+///   assert_eq(delay.microseconds().unwrap(), 60250000UL)
+///   assert_true(@moonsystemd.parse_timespan("infinity").microseconds() is None)
+/// }
+/// ```
 pub fn parse_timespan(s : String) -> TimeSpan raise ParseError {
   let len = s.length()
   let mut i = skip_space(s, 0)
@@ -172,11 +182,14 @@ pub fn TimeSpan::normalized(self : TimeSpan) -> String {
 }
 
 ///|
+/// Write a normalized duration or the literal `infinity`.
 pub impl Show for TimeSpan with fn output(self, logger) {
   logger.write_string(self.normalized())
 }
 
 ///|
+/// Encode the normalized duration and microseconds. Finite counts are
+/// decimal JSON integers and infinity is the string `"infinity"`.
 pub impl @json.ToJson for TimeSpan with fn to_json(self) {
   let us = match self {
     Infinity => Json::string("infinity")

@@ -233,6 +233,15 @@ fn Calendar::next_wall(self : Calendar, after : UtcTime) -> UtcTime? {
 ///|
 /// Enumerate UTC instants from an ISO 8601 bound. Stop at exhaustion even
 /// if fewer than the requested number of instants exist.
+/// The lower bound is exclusive. Request 0 to 100000 occurrences (default 1).
+///
+/// ```mbt check
+/// test {
+///   let cal = @moonsystemd.parse_calendar("Mon..Fri 09:00")
+///   let times = cal.next_utc("2027-01-01T09:00:00Z")
+///   assert_eq(times[0], "2027-01-04T09:00:00Z")
+/// }
+/// ```
 pub fn Calendar::next_utc(
   self : Calendar,
   from : String,

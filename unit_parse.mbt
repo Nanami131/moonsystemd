@@ -97,6 +97,20 @@ fn parse_logical(
 ///|
 /// Parse from memory. Supply a unit name for templates and graph analysis.
 /// `source` is the original path used in diagnostics, including for drop-ins.
+///
+/// The name defaults to `anonymous.service`. Pass the original path when
+/// you need the basename for activation resolution and the path for errors.
+///
+/// ```mbt check
+/// test {
+///   let u = @moonsystemd.parse_unit(
+///     "[Service]\nExecStart=/bin/true",
+///     name="lib/job.service",
+///   )
+///   assert_eq(u.name, "job.service")
+///   assert_eq(u.entries("Service", "ExecStart")[0].source, "lib/job.service")
+/// }
+/// ```
 pub fn parse_unit(
   text : String,
   name~ : String = "anonymous.service",

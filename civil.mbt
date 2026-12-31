@@ -39,6 +39,7 @@ fn monday_index(year : Int32, month : Int32, day : Int32) -> Int32 {
 }
 
 ///|
+/// Return the ISO weekday in UTC, from 1 (Monday) through 7 (Sunday).
 pub fn UtcTime::weekday(self : UtcTime) -> Int32 {
   monday_index(self.year, self.month, self.day) + 1
 }
@@ -75,11 +76,13 @@ pub fn UtcTime::iso8601(self : UtcTime) -> String {
 }
 
 ///|
+/// Write the same UTC timestamp as `iso8601()`.
 pub impl Show for UtcTime with fn output(self, logger) {
   logger.write_string(self.iso8601())
 }
 
 ///|
+/// Serialize as a UTC timestamp string with a trailing Z.
 pub impl @json.ToJson for UtcTime with fn to_json(self) {
   Json::string(self.iso8601())
 }
