@@ -1,5 +1,5 @@
 // Generated file, DON'T EDIT IT
-package "nanami131/moonsystemd"
+package "Nanami131/moonsystemd"
 
 import {
   "moonbitlang/core/json",

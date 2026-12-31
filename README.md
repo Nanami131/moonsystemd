@@ -1,7 +1,7 @@
 # moonsystemd
 
 [![CI](https://github.com/Nanami131/moonsystemd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Nanami131/moonsystemd/actions/workflows/ci.yml)
-[![mooncakes.io](https://img.shields.io/badge/mooncakes.io-nanami131%2Fmoonsystemd-5865F2)](https://mooncakes.io/docs/nanami131/moonsystemd)
+[![mooncakes.io](https://img.shields.io/badge/mooncakes.io-Nanami131%2Fmoonsystemd-5865F2)](https://mooncakes.io/docs/Nanami131/moonsystemd)
 
 **发布前，先看两份 systemd 配置生效后差在哪。** 哪个覆盖文件引入端口冲突，哪条依赖闭合成环，哪个服务又以 root 运行，都能追到文件和行号。还可以把多份 `OnCalendar=` 排在一张 UTC 时间表上。
 
@@ -35,10 +35,10 @@ modified shell.socket
 在已有的 MoonBit 模块里运行安装命令。
 
 ```sh
-moon add nanami131/moonsystemd
+moon add Nanami131/moonsystemd
 ```
 
-在 `moon.pkg` 的 `import` 中加入 `"nanami131/moonsystemd" @sd,`。下面的例子只检查监听冲突，手上没有服务文件也能用。
+在 `moon.pkg` 的 `import` 中加入 `"Nanami131/moonsystemd" @sd,`。下面的例子只检查监听冲突，手上没有服务文件也能用。
 
 ```moonbit
 fn main {
@@ -233,7 +233,7 @@ cache.timer  non-calendar triggers omitted
 name = "sample/consumer"
 version = "0.1.0"
 import {
-  "nanami131/moonsystemd@0.1.0",
+  "Nanami131/moonsystemd@0.1.0",
 }
 ```
 
@@ -241,7 +241,7 @@ import {
 
 ```text
 import {
-  "nanami131/moonsystemd" @sd,
+  "Nanami131/moonsystemd" @sd,
 }
 pkgtype(kind: "executable")
 options(link: { "native": { "cc-link-flags": "-lpthread" } })
@@ -295,7 +295,7 @@ moon testcli test CLI.md
 | 本地复验 | 范围 |
 | --- | --- |
 | `moon test` | 每端 322 项，包含 10 个指南示例、6 个接口文档示例。监听测试中有 2304 组地址、网卡与复用策略组合 |
-| `moon coverage analyze -p nanami131/moonsystemd -- -f full_summary` | Wasm-GC 根包 2458/2574 个插桩点，约 95.5% |
+| `moon coverage analyze -p Nanami131/moonsystemd -- -f full_summary` | Wasm-GC 根包 2458/2574 个插桩点，约 95.5% |
 | `scripts/reference.sh` | systemd 245 上比对 149 条日历、67 条时长、38 项单元检查和 3 组覆盖优先级 |
 | `scripts/socket-reference.py` | 13 组网络地址和 18 组 Unix 套接字。单元语法由 systemd 对照，两个地址能否共存由 Linux 对照 |
 | `scripts/parity.sh debug --system-units` | 本机 236 个常规 unit 文件，含 23 个 socket。四端的文本、JSON 和 SARIF 一致。文件数随系统安装内容变化 |

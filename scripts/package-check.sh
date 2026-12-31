@@ -4,10 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 version=$(awk -F '"' '/^version =/ {print $2}' moon.mod)
-archive="_build/publish/nanami131-moonsystemd-$version.zip"
+archive="_build/publish/Nanami131-moonsystemd-$version.zip"
 node <<'JS'
 const assert = require("node:assert/strict");
-const api = require("./_build/doc/nanami131/moonsystemd/package_data.json");
+const api = require("./_build/doc/Nanami131/moonsystemd/package_data.json");
 const types = [...api.types, ...api.errors];
 const entries = [...types, ...api.values];
 for (const type of types) {
@@ -32,12 +32,12 @@ cat > consumer/moon.mod <<EOF_MOD
 name = "sample/consumer"
 version = "0.1.0"
 import {
-  "nanami131/moonsystemd@$version",
+  "Nanami131/moonsystemd@$version",
 }
 EOF_MOD
 cat > consumer/moon.pkg <<'EOF_PKG'
 import {
-  "nanami131/moonsystemd" @sd,
+  "Nanami131/moonsystemd" @sd,
 }
 pkgtype(kind: "executable")
 options(link: { "native": { "cc-link-flags": "-lpthread" } })

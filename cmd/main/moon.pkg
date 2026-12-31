@@ -1,5 +1,5 @@
 import {
-  "nanami131/moonsystemd" @sd,
+  "Nanami131/moonsystemd" @sd,
   "moonbitlang/core/env",
 }
 

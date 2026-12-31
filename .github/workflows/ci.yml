@@ -63,7 +63,7 @@ jobs:
 
       - name: Library coverage
         run: |
-          moon coverage analyze -p nanami131/moonsystemd -- -f summary 2>&1 | tee "$RUNNER_TEMP/coverage.log"
+          moon coverage analyze -p Nanami131/moonsystemd -- -f summary 2>&1 | tee "$RUNNER_TEMP/coverage.log"
           awk -F '[ /]+' '/^Total:/ { ok = $3 > 0 && $2 * 1000 >= $3 * 949 } END { exit !ok }' "$RUNNER_TEMP/coverage.log"
         shell: bash
 

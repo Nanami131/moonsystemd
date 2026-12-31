@@ -1,4 +1,4 @@
-name = "nanami131/moonsystemd"
+name = "Nanami131/moonsystemd"
 
 version = "0.1.0"
 
